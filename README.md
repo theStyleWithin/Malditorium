@@ -1,1 +1,69 @@
 # Malditorium
+
+A tool for PC games you already bought on Steam or GOG. It lets you open and play them without needing the Steam or GOG app running in the background.
+
+Not affiliated with Valve, Steam, GOG, or CD Projekt. "Steam" and "GOG" are trademarks of their respective owners.
+
+## Why would I want that?
+
+Some games don't actually need Steam or GOG to run — they only need Steam or GOG to launch them in the first place. This app skips that middleman. You still own the game the same way you always did; this just gives you another way to start it.
+
+## What does it NOT do?
+
+- It does not crack, unlock, or remove any copy protection.
+- It does not give you games you didn't already buy.
+- It does not need your Steam or GOG password. There's no login screen at all.
+
+## How does it know I own the game?
+
+It looks at the actual game files already installed on your computer. If a real copy of the game is sitting on your hard drive, that's good enough — no account check needed.
+
+## What else can it do?
+
+- Keeps a backup copy of your games, just in case.
+- Keeps a simple record of when you bought each game (you can type the date in, or let it read it from a screenshot of your Steam/GOG purchase page, with local OCR — nothing is sent anywhere).
+- Lets you run Windows games on Linux. Everything needed for that (Proton downloading, umu-launcher) is built in, and it can also find and adopt Proton versions you already have installed from Steam, Heroic, or Lutris.
+- Lets you set one Proton version as your app-wide default, like Steam's own default compatibility tool, or pick a different one per game.
+- Supports more than one person using the same computer, each with their own local profile — no account or internet connection required.
+
+## Who is this for?
+
+Mainly Linux users who want a backup plan — a way to keep playing the games they already paid for, even if something ever goes wrong with their Steam or GOG account.
+
+## Screenshots
+
+All games:
+
+![All games](docs/screenshots/all-games.png)
+
+Steam library, with a Steam-need rating per game:
+
+![Steam library](docs/screenshots/steam-library.png)
+
+GOG library, kept as its own separate tab:
+
+![GOG library](docs/screenshots/gog-library.png)
+
+A game picked, showing launch controls, Proton selection, and the ownership record:
+
+![Game controls](docs/screenshots/game-controls.png)
+
+`verified user=true`, set by finding a real installed Steam game on disk — no sign-in involved:
+
+![Verified](docs/screenshots/verified.png)
+
+A local profile tab — no account or internet connection required:
+
+![Profile](docs/screenshots/profile.png)
+
+Confirming what a screenshot of a Steam or GOG purchase page was read as, before anything is saved:
+
+![Screenshot import review](docs/screenshots/screenshot-import-review.png)
+
+Managing installed Proton versions, including setting an app-wide default and adopting one into Malditorium's own folder:
+
+![Proton versions](docs/screenshots/proton-versions.png)
+
+## License
+
+[REE Open Source License, Version 2.0](LICENSE).
