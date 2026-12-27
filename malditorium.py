@@ -1,6 +1,6 @@
 import os, sys, time
 from pathlib import Path
-from PySide6.QtCore import Qt, QSize, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import Qt, QPoint, QSize, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QIcon, QPixmap, QColor
 from PySide6.QtWidgets import (QApplication, QComboBox, QDateEdit, QDialog, QFileDialog, QHBoxLayout, QInputDialog,
     QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QStackedWidget, QTabBar,
@@ -580,9 +580,10 @@ class Window(QWidget):
             return
         hidden = self.state.get(appid, {}).get("hidden")
         menu = QMenu(self)
-        verify_action = menu.addAction("Verified - runs without Steam")
-        hide_action = menu.addAction("Add back to the list" if hidden else "Remove from the list")
-        chosen = menu.exec(widget.mapToGlobal(pos))
+        verify_action = menu.addAction("Verified without Steam")
+        hide_action = menu.addAction("Add back to list" if hidden else "Remove from list")
+        # Offset from the click point so the menu plainly belongs to this one item, not a gap between two.
+        chosen = menu.exec(widget.mapToGlobal(pos) + QPoint(24, 4))
         if chosen is verify_action:
             try:
                 self.verify_without_steam(appid)
