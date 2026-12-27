@@ -500,7 +500,7 @@ class Window(QWidget):
 
     def tick(self):
         ended = [a for a, (process, _) in self.running.items() if process.poll() is not None]
-        quick = None
+        quick, quick_game, quick_record = None, None, None
         for appid in ended:
             elapsed = time.monotonic() - self.launch_started.pop(appid, time.monotonic())
             self.count_time(appid, time.monotonic())
@@ -513,6 +513,7 @@ class Window(QWidget):
                 selected = self.game()
                 if elapsed < 15 and selected and selected["appid"] == appid:
                     quick = launcher.duration(round(elapsed))
+                    quick_game, quick_record = game, record
         if ended:
             core.save(self.state)
             self.fill()
@@ -520,6 +521,35 @@ class Window(QWidget):
         if quick:
             self.status.setText(self.status.text() + f"\n\nExited after {quick} — that's quick. Did it actually "
                                 "run, or pop up Steam or an error? Record the result below.")
+            self.offer_dlc_investigation(quick_game, quick_record)
+
+    def offer_dlc_investigation(self, game, record):
+        """After a suspiciously quick exit, if a DLC you've already noted owning for this game
+        turns out to have its own separate install folder, offers to set it aside and retest
+        without it. Entirely optional (Cancel just skips it), reversible (DLC notes… can restore
+        it), and never a guess at what actually caused the exit - only that it was quick, and that
+        you've told this app about a specific piece of DLC for this game."""
+        candidates = [e for e in record.get("dlc", []) if not e.get("quarantined_at")
+                     and core.find_dlc_folder(game, e["name"])]
+        if not candidates:
+            return
+        names = [e["name"] for e in candidates]
+        name, ok = QInputDialog.getItem(self, "Malditorium",
+            "This exited quickly - might mean it needs Steam. You've noted owning DLC for this "
+            "game that has its own separate install folder. Optional: set one aside and try "
+            "again without it. Nothing is deleted - restore it anytime from DLC notes…\n\n"
+            "Set aside (or Cancel to skip):", names, 0, False)
+        if not ok:
+            return
+        entry = next(e for e in candidates if e["name"] == name)
+        try:
+            core.quarantine_dlc(game, entry)
+        except RuntimeError as error:
+            QMessageBox.warning(self, "Malditorium", str(error))
+            return
+        core.save(self.state)
+        core.write_record(game, record)
+        QMessageBox.information(self, "Malditorium", f'"{name}" set aside. Press Play again to retest.')
 
     def set_option(self, key, value):
         if self.game():
@@ -1084,9 +1114,19 @@ class DlcNotes(QDialog):
             row = QHBoxLayout()
             mark = "✅" if entry["works"] else "👎"
             text = f"{mark} {entry['name']} — tested {entry['when']}" + (f"\n{entry['note']}" if entry["note"] else "")
+            if entry.get("quarantined_at"):
+                text += "\nSet aside (files moved, not deleted)"
             label = QLabel(text)
             label.setWordWrap(True)
             row.addWidget(label, 1)
+            if entry.get("quarantined_at"):
+                restore = QPushButton("Restore")
+                restore.clicked.connect(lambda _=False, e=entry: self.restore_note(e))
+                row.addWidget(restore)
+            elif core.find_dlc_folder(self.game, entry["name"]):
+                set_aside = QPushButton("Set aside…")
+                set_aside.clicked.connect(lambda _=False, e=entry: self.set_aside_note(e))
+                row.addWidget(set_aside)
             remove = QPushButton("Remove")
             remove.clicked.connect(lambda _=False, n=entry["name"]: self.remove_note(n))
             row.addWidget(remove)
@@ -1095,6 +1135,27 @@ class DlcNotes(QDialog):
             self.rows_box.addWidget(holder)
         if not entries:
             self.rows_box.addWidget(QLabel("None noted yet."))
+
+    def set_aside_note(self, entry):
+        if QMessageBox.question(self, "Malditorium", f'Set "{entry["name"]}" aside? Its files are moved, not '
+                               "deleted - you can restore it from here anytime.") != QMessageBox.Yes:
+            return
+        try:
+            core.quarantine_dlc(self.game, entry)
+        except RuntimeError as error:
+            QMessageBox.warning(self, "Malditorium", str(error))
+            return
+        core.save(self.state)
+        self.fill_rows()
+
+    def restore_note(self, entry):
+        try:
+            core.restore_dlc(entry)
+        except RuntimeError as error:
+            QMessageBox.warning(self, "Malditorium", str(error))
+            return
+        core.save(self.state)
+        self.fill_rows()
 
     def save_note(self):
         try:
@@ -1109,6 +1170,11 @@ class DlcNotes(QDialog):
         self.fill_rows()
 
     def remove_note(self, name):
+        entry = next((e for e in self.record.get("dlc", []) if e["name"].lower() == name.strip().lower()), None)
+        if entry and entry.get("quarantined_at"):
+            QMessageBox.warning(self, "Malditorium", "Restore it first - removing this note would lose "
+                                "track of where its files should go back to.")
+            return
         core.remove_dlc_note(self.record, name)
         core.save(self.state)
         self.fill_rows()

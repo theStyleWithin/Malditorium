@@ -702,3 +702,44 @@ dlc_text = core.write_record(dlc_game, dlc_record).read_text()
 assert "Sakurajima DLC" in dlc_text and "Needs Steam" in dlc_text and "Actually broke on retest" in dlc_text
 assert "dlc" in transfer.RECORD_FIELDS
 print("DLC notes: hand-tested per-DLC findings, recorded and written out ok")
+
+# find_dlc_folder / quarantine_dlc / restore_dlc: only ever offered when a DLC's own appmanifest
+# shows it living in a wholly separate folder from the base game - never guessed from file names.
+dlc_root = Path(tempfile.mkdtemp())
+(dlc_root / "steamapps/common/Base Game Folder").mkdir(parents=True)
+(dlc_root / "steamapps/common/Base Game Folder/basegame.exe").write_bytes(b"fake")
+(dlc_root / "steamapps/common/Cool Expansion").mkdir(parents=True)
+(dlc_root / "steamapps/common/Cool Expansion/extra.dat").write_bytes(b"fake")
+(dlc_root / "steamapps/common/Merged DLC Folder").mkdir(parents=True)  # simulates a DLC manifest whose installdir is actually the SAME as the base game
+(dlc_root / "steamapps/appmanifest_100.acf").write_text(
+    '"AppState"\n{\n"appid"\t"100"\n"name"\t"Base Game"\n"installdir"\t"Base Game Folder"\n}\n')
+(dlc_root / "steamapps/appmanifest_101.acf").write_text(
+    '"AppState"\n{\n"appid"\t"101"\n"name"\t"Base Game: Cool Expansion"\n"installdir"\t"Cool Expansion"\n}\n')
+(dlc_root / "steamapps/appmanifest_102.acf").write_text(
+    '"AppState"\n{\n"appid"\t"102"\n"name"\t"Base Game: Merged Pack"\n"installdir"\t"Base Game Folder"\n}\n')
+
+dlc_game = {"appid": "100", "name": "Base Game", "store": "Steam",
+           "dir": str(dlc_root / "steamapps/common/Base Game Folder"), "root": str(dlc_root)}
+found_folder = core.find_dlc_folder(dlc_game, "Cool Expansion")
+assert found_folder == (dlc_root / "steamapps/common/Cool Expansion").resolve()
+# A name that doesn't match anything, or a DLC whose own installdir is the same as the base game's: no match.
+assert core.find_dlc_folder(dlc_game, "Nonexistent Thing") is None
+assert core.find_dlc_folder(dlc_game, "Merged Pack") is None
+
+dlc_entry = {"name": "Cool Expansion", "works": False, "note": "", "when": "2026-12-27"}
+dest = core.quarantine_dlc(dlc_game, dlc_entry)
+assert not (dlc_root / "steamapps/common/Cool Expansion").exists()
+assert dest.is_dir() and (dest / "extra.dat").is_file()
+assert dlc_entry["quarantined_at"] == str(dest)
+try:
+    core.quarantine_dlc(dlc_game, dlc_entry); raise AssertionError("should refuse: already quarantined")
+except RuntimeError:
+    pass
+core.restore_dlc(dlc_entry)
+assert (dlc_root / "steamapps/common/Cool Expansion/extra.dat").is_file()
+assert "quarantined_at" not in dlc_entry
+try:
+    core.restore_dlc(dlc_entry); raise AssertionError("should refuse: nothing to restore")
+except RuntimeError:
+    pass
+print("DLC quarantine: only offered for a wholly separate folder, reversible, refuses otherwise ok")

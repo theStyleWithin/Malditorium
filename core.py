@@ -581,6 +581,66 @@ def remove_dlc_note(record, name):
     record["dlc"] = [e for e in entries if e["name"].lower() != name.strip().lower()]
 
 
+def find_dlc_folder(game, dlc_name):
+    """If a DLC you've noted has its own separate install folder - found the same way this app
+    finds any Steam game, by reading that app's own appmanifest, matched against the name you
+    typed - the path to it. None if no match is found, or if the match's folder is the same as
+    (or nested inside/around) the base game's own folder: that means its
+    content is merged into the base game's own files on disk, and this app won't guess at telling
+    them apart. Steam games only; never touches a GOG install (GOG doesn't have separate DLC
+    depots this app can check the same way)."""
+    if game.get("store") != "Steam" or not game.get("root"):
+        return None
+    apps = Path(game["root"]) / "steamapps"
+    base_dir = Path(game["dir"]).resolve()
+    dlc_name = dlc_name.strip().lower()
+    for manifest in sorted(apps.glob("appmanifest_*.acf")):
+        info = read_vdf(manifest).get("AppState", {})
+        appid, name, folder = info.get("appid", ""), info.get("name"), info.get("installdir")
+        if not (appid.isdigit() and name and folder) or appid == game["appid"]:
+            continue
+        name = name.lower()
+        if not (dlc_name in name or name in dlc_name):
+            continue
+        candidate = apps / "common" / folder
+        if not candidate.is_dir():
+            continue
+        candidate = candidate.resolve()
+        if candidate == base_dir or base_dir in candidate.parents or candidate in base_dir.parents:
+            continue  # merged with (or nested in/around) the base game's own files - not separable
+        return candidate
+    return None
+
+
+def quarantine_dlc(game, entry):
+    """Moves a separable DLC's own folder aside - reversible, never a permanent delete. Only ever
+    called on a folder find_dlc_folder has already confirmed is wholly separate from the base
+    game's own files. If you ever reinstall through Steam again, Steam will likely want to
+    re-download this DLC - that's expected, same as uninstalling it through Steam's own DLC list
+    would do."""
+    folder = find_dlc_folder(game, entry["name"])
+    if not folder:
+        raise RuntimeError("Couldn't find a safely separate folder for that DLC.")
+    dest = DATA / "dlc_quarantine" / game["appid"] / folder.name
+    if dest.exists():
+        raise RuntimeError("Already set aside.")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(folder), str(dest))
+    entry["quarantined_at"] = str(dest)
+    entry["quarantined_from"] = str(folder)
+    return dest
+
+
+def restore_dlc(entry):
+    at, origin = entry.get("quarantined_at"), entry.get("quarantined_from")
+    if not at or not Path(at).exists():
+        raise RuntimeError("Nothing set aside to restore.")
+    Path(origin).parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(at, origin)
+    entry.pop("quarantined_at", None)
+    entry.pop("quarantined_from", None)
+
+
 def log_launch(record, estimate, elapsed):
     """Keeps a short local history of how quickly a game exited after Play, next to the Steam-need
     estimate at the time. For reviewing and improving that estimate later. Nothing here is

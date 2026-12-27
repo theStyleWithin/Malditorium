@@ -34,6 +34,7 @@ It looks at the actual game files already installed on your computer. If a real 
 - Resize the cover grid (Small to Extra large) to fit however many games you want to see at once.
 - Set a custom cover for any game — point at a PNG you already have (the app just remembers where it lives, it never copies the file), or fetch one from SteamGridDB with your own free API key.
 - Keep hand-tested DLC notes per game — a game can run fine without Steam while one of its DLC packs still needs it (a lot of games ask the Steam client directly whether you own a DLC, which this app can't and won't answer on Steam's behalf). "DLC notes…" is just a place to write down what you actually found testing each one yourself.
+- After a suspiciously quick exit, if a noted DLC turns out to have its own separate install folder, optionally offers to set it aside and retest without it — a reversible move (not a delete), restorable any time from DLC notes…, and only ever offered when the DLC's files are wholly separate from the base game's own.
 
 ## Who is this for?
 

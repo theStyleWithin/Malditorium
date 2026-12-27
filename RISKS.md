@@ -30,6 +30,13 @@ A game can run perfectly fine without Steam while one of its DLC packs still doe
 
 Malditorium does not try to fix this, and won't: the only way to make that check return "yes" without a real Steam client would be answering on Steam's behalf - emulating part of the Steamworks API - which is exactly the kind of DRM-circumvention tool this project stays away from (see above). Instead, "DLC notes" on a game's record is just a place to write down what you find testing each piece of DLC by hand, Steam closed - works or doesn't, same honesty-over-automation approach as everything else here. It's a notebook, not a workaround.
 
+After a suspiciously quick exit, if you've noted owning a piece of DLC for that game and it turns out to have its own separate install folder (found by reading that DLC's own Steam appmanifest, matched against the name you typed - the exact same read-only method this app already uses to find every Steam game), it can optionally offer to set that folder aside and let you retest without it. A few things keep this safe and honest:
+
+- It never guesses *which* DLC (if any) actually caused the exit - only that the exit was quick, and that you've already told it about a specific piece of DLC for this game.
+- It's a move, never a delete. The files go to this app's own quarantine folder, and DLC notes… can restore them any time, exactly where they came from.
+- It only ever offers this when a DLC's own files are wholly separate from the base game's - never when Steam's manifest shows the DLC merged into the base game's own install folder. In the merged case, telling the files apart isn't reliably possible without risking the base game itself, so it refuses outright rather than guess.
+- If you ever reinstall through Steam again, Steam will likely want to re-download that DLC, same as if you'd uninstalled it through Steam's own DLC list - that's expected, not a bug.
+
 ## Batch automation: EULAs yes, receipts no
 
 Malditorium can attach a EULA or license file to every game in one go, because a EULA isn't personal. It's the same document for every owner of that game, often just sitting in the install folder already. Automating that is no different from automating a file copy.
