@@ -22,6 +22,14 @@ None of this means Malditorium can never use the internet for anything. Some opt
 
 The actual rule is narrower and more important: **checking what you own, and launching a game, must never require an internet connection.** Nothing about verifying your library or starting a game depends on being online. If your internet is down, or you're banned, or a storefront's servers are gone entirely, the games this app covers still launch. A convenience feature can use the internet. The core of the app never has to.
 
+## Batch automation: EULAs yes, receipts no
+
+Malditorium can attach a EULA or license file to every game in one go, because a EULA isn't personal. It's the same document for every owner of that game, often just sitting in the install folder already. Automating that is no different from automating a file copy.
+
+A receipt is not that. It's tied to one account, one purchase, one person. Automating receipts the same way would mean scraping or matching account-specific purchase data in bulk — which is a short step from rebuilding the exact kind of automated, account-facing behavior the Steam sign-in was removed for in the first place.
+
+So this is a standing rule, not just a current limitation: **batch automation is fine for EULAs and never for receipts.** Attaching proof of purchase stays a manual, per-game, user-initiated action — "Get purchase date…" and "Import a screenshot…" — forever, no matter how convenient a batch version might seem. It can be some tedium for the player who wants every game's paperwork in order. That's fine. It's optional even for them, and almost nobody will ever need to touch it: someone who doesn't get banned never has a reason to open this part of the app at all. The whole feature exists only for the rare case where it matters, and the manual-only line around receipts is what keeps that case from quietly turning into an automated account-scraping tool.
+
 ## Why a Steam sign-in would have been higher risk
 
 An earlier version of this app did sign in to Steam, inside the app, to read your purchase page automatically. That version was removed. Here's why it mattered:

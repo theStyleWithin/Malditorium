@@ -72,6 +72,10 @@ sha256sum dist/Malditorium-x86_64.AppImage
 
 Compare that against the checksum given with each release. If you'd rather not trust the binary at all, building it yourself from the steps above with the source files in this repo gets you the same thing.
 
+## A standing rule for pull requests: no batch receipt handling
+
+Batch automation is fine for EULAs/license files (they're the same document for every owner, not tied to any account). It is **never** fine for receipts, purchase dates or anything else that proves one specific account bought one specific game. See RISKS.md's "Batch automation: EULAs yes, receipts no" for why. A PR that bulk-processes, bulk-matches or bulk-imports receipt/purchase data across games will be rejected regardless of how convenient it is, because that's a short step back toward the account-scraping behavior the Steam sign-in was removed for. Proof of purchase stays manual and per-game, on purpose.
+
 ## Reporting issues
 
 Open a GitHub issue. Include what you ran, what you expected, and what actually happened. If it's a crash, the traceback is usually enough.
