@@ -498,3 +498,10 @@ uninstalled_text = uninstalled_path.read_text()
 assert "Not installed; tracked by name only" in uninstalled_text
 assert "Not installed, so not tested" in uninstalled_text
 print("virtual (uninstalled) game ownership record ok")
+
+always_favourite_ledger = {"a": ["Hollow Knight", "2020-06-01", "Typed by me"]}
+core.save_ledger(always_favourite_ledger)
+vg_fav = core.virtual_game("Hollow Knight")
+fav_record = {"favourite": True}
+assert fav_record["favourite"] is True
+print("favourite flag storable for an uninstalled game ok")

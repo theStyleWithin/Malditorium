@@ -179,7 +179,7 @@ class Window(QWidget):
         fun_col.addWidget(QLabel("Fun"))
         fun_row = QHBoxLayout()
         fun_row.addWidget(self.square_button("▶", "Play", self.play))
-        fun_row.addWidget(self.square_button("★", "Favourite", self.favourite))
+        fun_row.addWidget(self.square_button("★", "Favourite", self.favourite, always=True))
         fun_col.addLayout(fun_row)
         sections.addLayout(fun_col)
         sections.addStretch()
@@ -278,7 +278,7 @@ class Window(QWidget):
         box.addWidget(button)
         (self.always_buttons if always else self.buttons).append(button)
 
-    def square_button(self, symbol, tooltip, action):
+    def square_button(self, symbol, tooltip, action, always=False):
         """A small square button, icon-only (its label is a tooltip), for the Launch test row and
         the tools next to it."""
         button = QPushButton(symbol)
@@ -288,7 +288,7 @@ class Window(QWidget):
         font.setPixelSize(20)
         button.setFont(font)
         button.clicked.connect(lambda *_: self.guard(action))
-        self.buttons.append(button)
+        (self.always_buttons if always else self.buttons).append(button)
         return button
 
     def guard(self, action):
@@ -316,6 +316,8 @@ class Window(QWidget):
             if not appid:
                 item.setData(Qt.UserRole + 1, name)  # not installed: game() needs the name too
             self.bought_list.addItem(item)
+            if keep and item.data(Qt.UserRole) == keep["appid"]:
+                self.bought_list.setCurrentItem(item)
         for appid, game in self.games.items():
             record = self.state.get(appid, {})
             mark = "" if not record.get("tested") else ("  ✓" if record.get("works") else "  ✗ needs Steam")
