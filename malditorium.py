@@ -583,7 +583,7 @@ class Window(QWidget):
         verify_action = menu.addAction("Verified without Steam")
         hide_action = menu.addAction("Add back to list" if hidden else "Remove from list")
         # Clear of the item entirely, so the menu plainly belongs to what was clicked, not a gap between two.
-        chosen = menu.exec(widget.mapToGlobal(pos) + QPoint(130, 4))
+        chosen = menu.exec(widget.mapToGlobal(pos) + QPoint(90, 4))
         if chosen is verify_action:
             try:
                 self.verify_without_steam(appid)
