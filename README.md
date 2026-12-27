@@ -4,6 +4,12 @@ A tool for PC games you already bought on Steam or GOG. It lets you open and pla
 
 Not affiliated with Valve, Steam, GOG, or CD Projekt. "Steam" and "GOG" are trademarks of their respective owners.
 
+## Before you download
+
+Download and run this at your own risk, like any executable from the internet - always scan it yourself (e.g. with [VirusTotal](https://www.virustotal.com)) before running it. The developer scanned the released AppImage with VirusTotal before publishing and it came back clean, but don't take that on faith either - run your own scan and use your own judgment.
+
+Tested on real hardware: a Linux gaming PC running CachyOS, and a Steam Deck.
+
 ## Why would I want that?
 
 Some games don't actually need Steam or GOG to run — they only need Steam or GOG to launch them in the first place. This app skips that middleman. You still own the game the same way you always did; this just gives you another way to start it.
