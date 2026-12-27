@@ -596,3 +596,9 @@ hide_record = hide_state.setdefault("99002", {})
 hide_record["hidden"] = True
 assert core.purchase_only_id("Hide Test Game") == core.purchase_only_id("hide   test game!!")
 print("hidden-game flag storage sanity ok")
+
+for size_name, (size_w, size_h) in launcher.SIZES.items():
+    pixmap = launcher.art({"appid": "900", "name": "Cover Size Test"}, (size_w, size_h))
+    assert pixmap.width() == size_w and pixmap.height() == size_h, (size_name, pixmap.width(), pixmap.height())
+assert "Medium" in launcher.SIZES and launcher.SIZES["Medium"] == (120, 180)
+print("cover size variants render at the exact requested dimensions ok")

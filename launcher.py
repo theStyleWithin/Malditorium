@@ -26,15 +26,19 @@ def arrange(games, state, search="", order="Name", favourites=False, show_hidden
     return found
 
 
-def art(game):
+SIZES = {"Small": (90, 135), "Medium": (120, 180), "Large": (160, 240), "Extra large": (210, 315)}
+
+
+def art(game, size=SIZES["Medium"]):
+    width, height = size
     pixmap = QPixmap(core.cover(game) or "")
     if not pixmap.isNull():
-        return pixmap.scaled(120, 180, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation).copy(0, 0, 120, 180)
-    pixmap = QPixmap(120, 180)
+        return pixmap.scaled(width, height, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation).copy(0, 0, width, height)
+    pixmap = QPixmap(width, height)
     pixmap.fill(QColor("#3b4252"))
     painter = QPainter(pixmap)
     font = QFont()
-    font.setPixelSize(15)
+    font.setPixelSize(max(11, round(height / 12)))
     font.setBold(True)
     painter.setFont(font)
     painter.setPen(QColor("#eceff4"))
@@ -56,10 +60,14 @@ class AllGames(QWidget):
         self.show_hidden.setToolTip("Games you removed from the list - still owned, still in your "
                                     "Ownership record, just out of the way because Steam-free play "
                                     "didn't work out for them")
+        self.size = QComboBox()
+        self.size.addItems(SIZES)
+        self.size.setCurrentText("Medium")
+        self.size.setToolTip("Cover size")
         self.list = QListWidget()
         row = QHBoxLayout()
         row.addWidget(self.search, 1)
-        for widget in (self.order, self.view, self.favourites, self.show_hidden):
+        for widget in (self.order, self.view, self.size, self.favourites, self.show_hidden):
             row.addWidget(widget)
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
@@ -68,18 +76,20 @@ class AllGames(QWidget):
         self.search.textChanged.connect(lambda *_: changed())
         self.order.currentIndexChanged.connect(lambda *_: changed())
         self.view.currentIndexChanged.connect(lambda *_: changed())
+        self.size.currentIndexChanged.connect(lambda *_: changed())
         self.favourites.toggled.connect(lambda *_: changed())
         self.show_hidden.toggled.connect(lambda *_: changed())
 
     def fill(self, games, state, keep=None):
         covers = self.view.currentText() == "Covers"
+        width, height = SIZES[self.size.currentText()]
         self.list.clear()
         self.list.setViewMode(QListWidget.IconMode if covers else QListWidget.ListMode)
         self.list.setMovement(QListWidget.Static)
         self.list.setResizeMode(QListWidget.Adjust)
         self.list.setWordWrap(True)
         self.list.setSpacing(10 if covers else 0)
-        self.list.setIconSize(QSize(120, 180) if covers else QSize(24, 36))
+        self.list.setIconSize(QSize(width, height) if covers else QSize(24, 36))
         for game in arrange(games, state, self.search.text(), self.order.currentText(),
                            self.favourites.isChecked(), self.show_hidden.isChecked()):
             record = state.get(game["appid"], {})
@@ -87,12 +97,12 @@ class AllGames(QWidget):
             text = mark + game["name"]
             if not covers:
                 text += f"   ({game['store']}, {duration(record.get('seconds', 0))}, last played {when(record.get('last_played'))})"
-            item = QListWidgetItem(QIcon(art(game)), text)
+            item = QListWidgetItem(QIcon(art(game, (width, height))), text)
             item.setData(Qt.UserRole, game["appid"])
             item.setToolTip("Removed from the list - right-click to add it back" if record.get("hidden")
                            else f"{game['store']} game")
             if covers:
-                item.setSizeHint(QSize(150, 230))
+                item.setSizeHint(QSize(width + 30, height + 50))
             self.list.addItem(item)
             if game["appid"] == keep:
                 self.list.setCurrentItem(item)
