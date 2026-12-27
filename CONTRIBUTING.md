@@ -25,6 +25,7 @@ There is no build step for the source itself — these files run directly with P
 
 - Python 3.11 or newer (3.13 is what this was built and tested against)
 - PySide6, including the Addons group (`pip install PySide6`)
+- `cryptography` (`pip install cryptography`), for password-protected exports
 - For OCR (optional, used by "Import a screenshot…"): the `tesseract` program and its English language data
 - For Proton (optional, used to run Windows games): `umu-launcher`, or Proton/wine already on your system — the app falls back automatically if neither is installed
 - For controller support (optional): the `evdev` Python package (`pip install evdev`) and read access to `/dev/input`. Without it, controller input is simply off; nothing else is affected
@@ -34,7 +35,7 @@ There is no build step for the source itself — these files run directly with P
 ```bash
 python3 -m venv venv
 source venv/bin/activate
-pip install PySide6
+pip install PySide6 cryptography
 python3 malditorium.py
 ```
 

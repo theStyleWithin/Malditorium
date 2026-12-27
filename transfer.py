@@ -1,6 +1,12 @@
-"""Move purchases, verified status and local accounts to another device in one file. No Steam sign-in data exists to move."""
-import base64, hashlib, json, lzma, re
+"""Move purchases, verified status, local accounts and each game's own record (played time, test
+result, favourite, attached EULAs/receipts) to another device in one file. No Steam sign-in data
+exists to move. Optionally encrypted with a password only you know - this app never stores it, so
+a lost password means a lost backup, same as any other encrypted archive."""
+import base64, hashlib, json, lzma, os, re, tempfile
 from pathlib import Path
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice
 from PySide6.QtGui import QImage
 import bio, core, profile_window
@@ -8,39 +14,91 @@ import bio, core, profile_window
 KIND = "malditorium-export"
 LIMIT = 500_000_000
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}( \d{2}:\d{2} [+-]\d{4})?")
+APPID = re.compile(r"\d+|gog-[0-9a-f]+|purchase-[0-9a-f]+")
+DOC_NAME = re.compile(r"[^/\\]{1,200}\.xz")
+RECORD_FIELDS = {"tested", "works", "runner", "exe", "args", "bought", "bought_source",
+                 "seconds", "last_played", "favourite", "launches"}
+MAGIC = b"MALDENC1"
+SALT_LEN = 16
+NONCE_LEN = 12
+SCRYPT_N = 2 ** 17
 
 
-def export(file, state):
+def is_encrypted(file):
+    """Whether this export needs a password before it can be read at all."""
+    with open(file, "rb") as f:
+        return f.read(len(MAGIC)) == MAGIC
+
+
+def _key(passphrase, salt):
+    return Scrypt(salt=salt, length=32, n=SCRYPT_N, r=8, p=1).derive(passphrase.encode())
+
+
+def _encrypt(blob, passphrase):
+    salt, nonce = os.urandom(SALT_LEN), os.urandom(NONCE_LEN)
+    ciphertext = AESGCM(_key(passphrase, salt)).encrypt(nonce, blob, None)
+    return MAGIC + salt + nonce + ciphertext
+
+
+def _decrypt(blob, passphrase):
+    salt = blob[len(MAGIC):len(MAGIC) + SALT_LEN]
+    nonce = blob[len(MAGIC) + SALT_LEN:len(MAGIC) + SALT_LEN + NONCE_LEN]
+    ciphertext = blob[len(MAGIC) + SALT_LEN + NONCE_LEN:]
+    return AESGCM(_key(passphrase, salt)).decrypt(nonce, ciphertext, None)
+
+
+def export(file, state, passphrase=None):
     accounts = profile_window.load()
     pictures = {a["id"]: base64.b64encode(profile_window.picture_path(a).read_bytes()).decode()
                 for a in accounts["accounts"] if profile_window.picture_path(a).exists()}
-    typed = {appid: r["bought"] for appid, r in state.items() if r.get("bought") and not r.get("bought_source")}
     drawings = {a["id"]: {n: base64.b64encode((bio.folder(a["id"]) / n).read_bytes()).decode()
                           for n in a.get("bio_images", []) if (bio.folder(a["id"]) / n).is_file()}
                 for a in accounts["accounts"]}
-    data = {"bio_pictures": drawings, "kind": KIND, "version": 1, "verified": core.verified(), "purchases": core.load_ledger(),
-            "typed_dates": typed, "accounts": accounts, "pictures": pictures}
+    records = {}
+    for appid, record in state.items():
+        if appid == "_settings" or not APPID.fullmatch(appid):
+            continue
+        # "backup" is a path on this device; it means nothing, or worse, the wrong thing, on another.
+        clean = {k: v for k, v in record.items() if k in RECORD_FIELDS}
+        folder = core.DATA / "records" / appid
+        documents = {f.name: base64.b64encode(f.read_bytes()).decode()
+                    for f in folder.glob("*.xz")} if folder.is_dir() else {}
+        if clean or documents:
+            records[appid] = {"record": clean, "documents": documents}
+    data = {"bio_pictures": drawings, "kind": KIND, "version": 2, "verified": core.verified(),
+            "purchases": core.load_ledger(), "records": records, "accounts": accounts, "pictures": pictures}
     path = Path(file)
     tmp = path.with_name(path.name + ".tmp")
     tmp.touch(mode=0o600)
     text = json.dumps(data).encode()
     if len(text) > LIMIT:
         tmp.unlink()
-        raise RuntimeError("The bio pictures are too large to export in one file.")
-    tmp.write_bytes(lzma.compress(text, preset=6))
+        raise RuntimeError("That's too much to export in one file (likely the bio pictures or attached documents).")
+    blob = lzma.compress(text, preset=6)
+    if passphrase:
+        blob = _encrypt(blob, passphrase)
+    tmp.write_bytes(blob)
     tmp.replace(path)
 
 
-def read(file):
+def read(file, passphrase=None):
     """Check the whole file before anything is changed. It is only ever treated as data."""
     wrong = RuntimeError("That is not a Malditorium export, or it is damaged.")
+    wrong_password = RuntimeError("Wrong password, or the file is damaged.")
     try:
         raw = Path(file).read_bytes()
+        if raw[:len(MAGIC)] == MAGIC:
+            if not passphrase:
+                raise wrong_password
+            try:
+                raw = _decrypt(raw, passphrase)
+            except InvalidTag:
+                raise wrong_password from None
         text = lzma.LZMADecompressor().decompress(raw, max_length=LIMIT + 1)
         if len(text) > LIMIT:
             raise wrong
         data = json.loads(text)
-        if data["kind"] != KIND or data["version"] != 1:
+        if data["kind"] != KIND or data["version"] not in (1, 2):
             raise wrong
         purchases = {}
         for name, date, source in data["purchases"].values():
@@ -79,16 +137,28 @@ def read(file):
                     raise wrong
                 drawings.setdefault(account_id, {})[name] = blob
         games = {str(k): str(v) for k, v in data["accounts"]["games"].items()}
-        typed = {k: v for k, v in data["typed_dates"].items() if re.fullmatch(r"\d+|gog-[0-9a-f]+", k) and isinstance(v, str)}
+        typed = {k: v for k, v in data.get("typed_dates", {}).items() if APPID.fullmatch(k) and isinstance(v, str)}
+        records = {}
+        for appid, info in data.get("records", {}).items():
+            if not APPID.fullmatch(appid) or not isinstance(info, dict):
+                raise wrong
+            record = {k: v for k, v in info.get("record", {}).items() if k in RECORD_FIELDS}
+            documents = {}
+            for name, encoded in info.get("documents", {}).items():
+                if not DOC_NAME.fullmatch(name):
+                    raise wrong
+                documents[name] = base64.b64decode(encoded)
+            records[appid] = {"record": record, "documents": documents}
         return {"verified": data["verified"] is True, "purchases": purchases, "accounts": accounts,
-                "current": data["accounts"]["current"], "games": games, "pictures": pictures, "drawings": drawings, "typed": typed}
+                "current": data["accounts"]["current"], "games": games, "pictures": pictures,
+                "drawings": drawings, "typed": typed, "records": records}
     except (OSError, ValueError, KeyError, TypeError, AttributeError, lzma.LZMAError):
         raise wrong from None
 
 
-def bring_in(file, state):
+def bring_in(file, state, passphrase=None):
     """Merge: adds what this device lacks and never removes or replaces an account that is here."""
-    data = read(file)
+    data = read(file, passphrase)
     ledger = core.load_ledger()
     added = 0
     for key, entry in data["purchases"].items():
@@ -118,4 +188,15 @@ def bring_in(file, state):
     profile_window.save(store)
     for appid, date in data["typed"].items():
         state.setdefault(appid, {}).setdefault("bought", date)
+    for appid, info in data.get("records", {}).items():
+        record = state.setdefault(appid, {})
+        for key, value in info["record"].items():
+            record.setdefault(key, value)
+        for name, blob in info["documents"].items():
+            tmp_xz = Path(tempfile.mkdtemp()) / name
+            tmp_xz.write_bytes(blob)
+            try:
+                core.attach({"appid": appid}, core.decompressed(tmp_xz))
+            except Exception:
+                pass  # a damaged document is skipped, not a reason to fail the whole import
     return added, len(new)

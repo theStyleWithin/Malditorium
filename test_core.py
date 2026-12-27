@@ -174,7 +174,8 @@ added, n = transfer.bring_in(tmp / "x.oyg", state)
 assert added == len(ledger) and n == 2 and core.verified() and core.load_ledger() == ledger
 d = pw.load(); a2 = d["accounts"][0]
 assert d["current"] == a2["id"] and a2["blur"] and pw.check_password(a2, "pw") and pw.picture_path(a2).exists()
-assert state == {"5": {"bought": "2020"}} and d["games"]["1623730"] == a2["id"]
+assert state == {"5": {"bought": "2020"}, "6": {"bought": "2021-01-01", "bought_source": "x"}}, state
+assert d["games"]["1623730"] == a2["id"]
 assert transfer.bring_in(tmp / "x.oyg", state) == (0, 0)
 evil = json.loads(lzma.decompress((tmp / "x.oyg").read_bytes()))
 evil["accounts"]["accounts"][0]["id"] = "../../escape"
@@ -505,3 +506,58 @@ vg_fav = core.virtual_game("Hollow Knight")
 fav_record = {"favourite": True}
 assert fav_record["favourite"] is True
 print("favourite flag storable for an uninstalled game ok")
+
+# Full-record + document export/import, and encryption.
+core.DATA = tmp / "export-src"; core.STATE = core.DATA / "state.json"; core.LEDGER = core.DATA / "purchases.json.xz"
+src_game = {"appid": "99001", "name": "Export Test Game", "store": "Steam", "dir": "", "root": "", "prefix": ""}
+src_eula = tmp / "export-test-eula.txt"
+src_eula.write_text("End user license agreement for Export Test Game." * 15)
+core.attach(src_game, src_eula)
+src_state = {"99001": {"bought": "2019-07-01", "favourite": True, "seconds": 3600, "backup": "/home/user/should-not-travel"},
+            "_settings": {"default_runner": "GE-Proton9-20"}}
+transfer.export(tmp / "plain-full.oyg", src_state)
+core.DATA = tmp / "export-dst"; core.STATE = core.DATA / "state.json"; core.LEDGER = core.DATA / "purchases.json.xz"
+dst_state = {}
+transfer.bring_in(tmp / "plain-full.oyg", dst_state)
+assert dst_state["99001"]["bought"] == "2019-07-01" and dst_state["99001"]["favourite"] is True
+assert dst_state["99001"]["seconds"] == 3600
+assert "backup" not in dst_state["99001"], "a local backup path must never travel to another device"
+assert "_settings" not in dst_state, "a device-local setting must never travel to another device"
+moved_doc = core.decompressed(next(core.record_dir({"appid": "99001"}).glob("*.xz")))
+assert "Export Test Game" in moved_doc.read_text()
+print("full record + attached document export/import ok")
+
+# Encrypted export: right password works, wrong password and no password are refused.
+transfer.export(tmp / "secret.oyg", src_state, passphrase="correct horse battery staple")
+assert transfer.is_encrypted(tmp / "secret.oyg")
+assert not transfer.is_encrypted(tmp / "plain-full.oyg")
+core.DATA = tmp / "export-dst2"; core.STATE = core.DATA / "state.json"; core.LEDGER = core.DATA / "purchases.json.xz"
+try:
+    transfer.bring_in(tmp / "secret.oyg", {}); raise AssertionError("no password accepted")
+except RuntimeError as error:
+    assert "password" in str(error).lower()
+try:
+    transfer.bring_in(tmp / "secret.oyg", {}, passphrase="wrong guess"); raise AssertionError("wrong password accepted")
+except RuntimeError as error:
+    assert "password" in str(error).lower()
+enc_state = {}
+transfer.bring_in(tmp / "secret.oyg", enc_state, passphrase="correct horse battery staple")
+assert enc_state["99001"]["bought"] == "2019-07-01"
+print("encrypted export/import ok")
+
+# A crafted appid or document name must never be able to escape the records folder.
+evil2 = json.loads(lzma.decompress((tmp / "plain-full.oyg").read_bytes()))
+evil2["records"]["../../escape"] = {"record": {}, "documents": {}}
+(tmp / "evil-appid.oyg").write_bytes(lzma.compress(json.dumps(evil2).encode()))
+try:
+    transfer.bring_in(tmp / "evil-appid.oyg", {}); raise AssertionError("accepted a path-traversal appid")
+except RuntimeError:
+    pass
+evil3 = json.loads(lzma.decompress((tmp / "plain-full.oyg").read_bytes()))
+evil3["records"]["99001"]["documents"]["../../escape.xz"] = "AAAA"
+(tmp / "evil-doc.oyg").write_bytes(lzma.compress(json.dumps(evil3).encode()))
+try:
+    transfer.bring_in(tmp / "evil-doc.oyg", {}); raise AssertionError("accepted a path-traversal document name")
+except RuntimeError:
+    pass
+print("transfer path-traversal guards ok")

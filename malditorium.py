@@ -648,27 +648,56 @@ class Window(QWidget):
         self.games = {g["appid"]: g for g in core.scan()}
         self.fill()
 
+    def ask_password(self, title, confirm=False):
+        """A password for a backup, typed once or twice to confirm. None means the user cancelled."""
+        password, ok = QInputDialog.getText(self, title, "Password:", echo=QLineEdit.Password)
+        if not ok or not password:
+            return None
+        if confirm:
+            again, ok = QInputDialog.getText(self, title, "Type it again to confirm:", echo=QLineEdit.Password)
+            if not ok or again != password:
+                QMessageBox.warning(self, "Malditorium", "That didn't match. Try Export again.")
+                return None
+        return password
+
     def export_data(self):
         file, _ = QFileDialog.getSaveFileName(self, "Export for another device",
             str(core.downloads() / "my-games.oyg"), "malditorium export (*.oyg)")
         if not file:
             return
+        protect = QMessageBox.question(self, "Malditorium",
+            "Protect this backup with a password? It holds your purchase list, local accounts, and each "
+            "game's own record, including anything you've attached (EULAs, receipts). Recommended, "
+            "especially if this file will sit in cloud storage or on a USB stick.",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes) == QMessageBox.Yes
+        passphrase = None
+        if protect:
+            passphrase = self.ask_password("Set a password for this backup", confirm=True)
+            if passphrase is None:
+                return
         try:
-            transfer.export(file, self.state)
+            transfer.export(file, self.state, passphrase)
         except Exception as error:
             QMessageBox.warning(self, "Malditorium", str(error))
             return
+        note = ("It's encrypted - nobody can read it without that password, and this app never stores "
+                "it, so a lost password means a lost backup." if passphrase else
+                "It is not encrypted, so keep it to yourself and delete it after importing.")
         QMessageBox.information(self, "Malditorium", f"Saved:\n{file}\n\n"
-            "It holds your purchase list and local accounts, and no Steam sign-in. It is not encrypted, "
-            "so keep it to yourself and delete it after importing.")
+            f"It holds your purchase list, local accounts, and each game's own record. {note}")
 
     def import_data(self):
         file, _ = QFileDialog.getOpenFileName(self, "Import from another device", str(core.downloads()),
             "malditorium export (*.oyg)")
         if not file:
             return
+        passphrase = None
+        if transfer.is_encrypted(file):
+            passphrase = self.ask_password("This backup is password-protected")
+            if passphrase is None:
+                return
         try:
-            added, accounts = transfer.bring_in(file, self.state)
+            added, accounts = transfer.bring_in(file, self.state, passphrase)
             core.scan_receipts(self.games.values(), self.state)
             core.save(self.state)
         except Exception as error:

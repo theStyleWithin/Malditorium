@@ -28,6 +28,7 @@ It looks at the actual game files already installed on your computer. If a real 
 - Lets you run Windows games on Linux. Everything needed for that (Proton downloading, umu-launcher) is built in, and it can also find and adopt Proton versions you already have installed from Steam, Heroic, or Lutris.
 - Lets you set one Proton version as your app-wide default, like Steam's own default compatibility tool, or pick a different one per game.
 - Supports more than one person using the same computer, each with their own local profile — no account or internet connection required.
+- Exports everything — purchases, local accounts, and every game's own record, including attached EULAs/receipts — to one file you can move to another device, optionally protected with a password only you know.
 - Full controller support — a connected gamepad navigates the app the same way a keyboard does.
 
 ## Who is this for?
