@@ -35,6 +35,9 @@ It looks at the actual game files already installed on your computer. If a real 
 - Set a custom cover for any game — point at a PNG you already have (the app just remembers where it lives, it never copies the file), or fetch one from SteamGridDB with your own free API key.
 - Keep hand-tested DLC notes per game — a game can run fine without Steam while one of its DLC packs still needs it (a lot of games ask the Steam client directly whether you own a DLC, which this app can't and won't answer on Steam's behalf). "DLC notes…" is just a place to write down what you actually found testing each one yourself.
 - After a suspiciously quick exit, if a noted DLC turns out to have its own separate install folder, optionally offers to set it aside and retest without it — a reversible move (not a delete), restorable any time from DLC notes…, and only ever offered when the DLC's files are wholly separate from the base game's own.
+- Keep hand-tested mod notes per game, same idea as DLC — "Mod notes…" is a place to record whether a mod actually works with Steam closed, since some mods (Workshop subscription checks, stats, anti-cheat-adjacent verification) also ask the Steam client directly, which this app can't and won't answer on their behalf.
+- Set a noted mod aside (and restore it later) the same safe, reversible way as DLC — offered for a Steam Workshop item (always its own separate folder) or a manually installed mod kept in its own subfolder; refuses outright when a mod's files are loose and mixed directly into the game's own files, rather than guess.
+- Back up a game now also backs up its Steam Workshop mods alongside it, not just the base game.
 
 ## Who is this for?
 

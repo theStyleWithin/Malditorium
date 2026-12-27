@@ -388,17 +388,26 @@ def tree_size(path):
 
 def backup(game, destination, progress=lambda text: None):
     source = Path(game["dir"])
+    workshop = Path(game["root"]) / "steamapps/workshop/content" / game["appid"] if game.get("root") else None
+    has_workshop = bool(workshop and workshop.is_dir())
     target = Path(destination) / f"{source.name} [{game['appid']}]"
     if target.exists():
         raise RuntimeError(f"Already exists: {target}")
     if target.resolve().is_relative_to(source.resolve()):
         raise RuntimeError("Pick a backup folder outside the game folder.")
-    if shutil.disk_usage(destination).free < tree_size(source):
+    needed = tree_size(source) + (tree_size(workshop) if has_workshop else 0)
+    if shutil.disk_usage(destination).free < needed:
         raise RuntimeError("Not enough free space there.")
     part = target.with_name(target.name + ".part")
     shutil.rmtree(part, ignore_errors=True)
     progress("Copying")
     shutil.copytree(source, part / "game", symlinks=True)
+    if has_workshop:
+        # Its Steam Workshop mods, kept alongside the game itself - not lost just because the
+        # game's own folder was backed up. Whether the game actually loads them without Steam
+        # running depends on the game; some ask Steam directly, same as DLC can.
+        progress("Copying Workshop mods")
+        shutil.copytree(workshop, part / "workshop_mods", symlinks=True)
     lines = []
     for file in sorted((part / "game").rglob("*")):
         if file.is_file() and not file.is_symlink():
@@ -408,6 +417,15 @@ def backup(game, destination, progress=lambda text: None):
             if digest != sha256(source / rel):
                 raise RuntimeError(f"Copy does not match the original: {rel}")
             lines.append(f"{digest}  game/{rel.as_posix()}\n")
+    if has_workshop:
+        for file in sorted((part / "workshop_mods").rglob("*")):
+            if file.is_file() and not file.is_symlink():
+                rel = file.relative_to(part / "workshop_mods")
+                progress(f"Verifying {rel}")
+                digest = sha256(file)
+                if digest != sha256(workshop / rel):
+                    raise RuntimeError(f"Copy does not match the original: {rel}")
+                lines.append(f"{digest}  workshop_mods/{rel.as_posix()}\n")
     (part / "SHA256SUMS").write_text("".join(lines))
     part.rename(target)
     return str(target)
@@ -632,6 +650,101 @@ def quarantine_dlc(game, entry):
 
 
 def restore_dlc(entry):
+    at, origin = entry.get("quarantined_at"), entry.get("quarantined_from")
+    if not at or not Path(at).exists():
+        raise RuntimeError("Nothing set aside to restore.")
+    Path(origin).parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(at, origin)
+    entry.pop("quarantined_at", None)
+    entry.pop("quarantined_from", None)
+
+
+def installed_workshop_mods(game):
+    """Steam Workshop items currently downloaded for this game, each already in its own numbered
+    folder - no name-matching needed to tell them apart, since Workshop keeps every item cleanly
+    separate from the game's own files and from each other. Named by title where a local cache of
+    it exists, else by its numeric Workshop ID. Steam games only."""
+    if game.get("store") != "Steam" or not game.get("root"):
+        return []
+    content = Path(game["root"]) / "steamapps/workshop/content" / game["appid"]
+    if not content.is_dir():
+        return []
+    titles = {}
+    acf = Path(game["root"]) / "steamapps/workshop" / f"appworkshop_{game['appid']}.acf"
+    info = read_vdf(acf).get("AppWorkshop", {})
+    for section in info.values():
+        if isinstance(section, dict):
+            for item_id, details in section.items():
+                if isinstance(details, dict) and details.get("title"):
+                    titles[item_id] = details["title"]
+    return sorted(({"id": f.name, "path": str(f), "title": titles.get(f.name)}
+                  for f in content.iterdir() if f.is_dir()), key=lambda m: m["id"])
+
+
+def note_mod(record, name, works, note=""):
+    """Records what you found testing one mod by hand: whether it actually works with Steam
+    closed, or needs it. Same reasoning as DLC - some mods (Workshop subscription checks,
+    stats, anti-cheat-adjacent verification) also ask the Steam client directly, which this app
+    can't and won't answer on its behalf, so the only honest way to know is to try it yourself.
+    Re-noting the same name (matched case-insensitively) updates that entry instead of adding a
+    duplicate."""
+    name = name.strip()
+    if not name:
+        raise RuntimeError("Name the mod first.")
+    entries = record.setdefault("mods", [])
+    for existing in entries:
+        if existing["name"].lower() == name.lower():
+            existing.update(works=bool(works), note=note.strip(), when=time.strftime("%Y-%m-%d"))
+            return existing
+    entry = {"name": name, "works": bool(works), "note": note.strip(), "when": time.strftime("%Y-%m-%d")}
+    entries.append(entry)
+    return entry
+
+
+def remove_mod_note(record, name):
+    entries = record.get("mods", [])
+    record["mods"] = [e for e in entries if e["name"].lower() != name.strip().lower()]
+
+
+def find_mod_folder(game, mod_name):
+    """If a noted mod can be found as a wholly separate folder - a Steam Workshop item (matched by
+    title or numeric ID), or an immediate subfolder of the game's own install directory whose name
+    matches - the path to it. None otherwise: a mod whose files are loose, mixed directly into the
+    game's own folders (common for a manual, non-Workshop install with no mod manager keeping it
+    separate) can't be safely told apart from the game's own files, so this won't guess. If you
+    need it gone, remove it through the mod's own installer, Vortex/MO2, or however you set it up -
+    it's easy enough to get back later anyway (Nexus Mods, Workshop, wherever it came from)."""
+    mod_name = mod_name.strip().lower()
+    for mod in installed_workshop_mods(game):
+        if mod_name == mod["id"].lower() or (mod["title"] and mod_name in mod["title"].lower()):
+            return Path(mod["path"])
+    base_dir = Path(game.get("dir", ""))
+    if not base_dir.is_dir():
+        return None
+    for child in sorted(base_dir.iterdir()):
+        if child.is_dir() and mod_name in child.name.lower():
+            return child.resolve()
+    return None
+
+
+def quarantine_mod(game, entry):
+    """Moves a separable mod's own folder aside - reversible, never a permanent delete. Only ever
+    called on a folder find_mod_folder has already confirmed is wholly separate from the game's
+    own files."""
+    folder = find_mod_folder(game, entry["name"])
+    if not folder:
+        raise RuntimeError("Couldn't find a safely separate folder for that mod.")
+    dest = DATA / "mod_quarantine" / game["appid"] / folder.name
+    if dest.exists():
+        raise RuntimeError("Already set aside.")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(folder), str(dest))
+    entry["quarantined_at"] = str(dest)
+    entry["quarantined_from"] = str(folder)
+    return dest
+
+
+def restore_mod(entry):
     at, origin = entry.get("quarantined_at"), entry.get("quarantined_from")
     if not at or not Path(at).exists():
         raise RuntimeError("Nothing set aside to restore.")
@@ -873,6 +986,10 @@ def write_record(game, record):
 ## DLC, tested one by one
 (found by hand, playing each one with Steam closed - never an automatic Steamworks ownership check, which this app never makes)
 {chr(10).join(f"- {e['name']}: {'Works without ' + store if e['works'] else 'Needs ' + store} (tested {e['when']})" + (f" — {e['note']}" if e.get('note') else "") for e in record.get("dlc", [])) or '- None noted yet.'}
+
+## Mods, tested one by one
+(same idea as DLC above - some mods also ask Steam directly, which this app can't and won't answer on their behalf)
+{chr(10).join(f"- {e['name']}: {'Works without ' + store if e['works'] else 'Needs ' + store} (tested {e['when']})" + (f" — {e['note']}" if e.get('note') else "") for e in record.get("mods", [])) or '- None noted yet.'}
 """
     (folder / "RECORD.md").write_text(text)
     return folder / "RECORD.md"

@@ -743,3 +743,71 @@ try:
 except RuntimeError:
     pass
 print("DLC quarantine: only offered for a wholly separate folder, reversible, refuses otherwise ok")
+
+# Mod checker/uninstaller: Workshop mods (own numbered folder, trivially separable) and a manual
+# mod kept in its own subfolder both work; loose/merged files don't get guessed at.
+mod_root = Path(tempfile.mkdtemp())
+(mod_root / "steamapps/common/Mod Test Game").mkdir(parents=True)
+(mod_root / "steamapps/common/Mod Test Game/game.exe").write_bytes(b"fake")
+(mod_root / "steamapps/common/Mod Test Game/Manual Overhaul Mod").mkdir(parents=True)
+(mod_root / "steamapps/common/Mod Test Game/Manual Overhaul Mod/data.pak").write_bytes(b"fake")
+(mod_root / "steamapps/workshop/content/200/123456").mkdir(parents=True)
+(mod_root / "steamapps/workshop/content/200/123456/mod.dat").write_bytes(b"fake")
+(mod_root / "steamapps/workshop").mkdir(exist_ok=True)
+(mod_root / "steamapps/workshop/appworkshop_200.acf").write_text(
+    '"AppWorkshop"\n{\n"WorkshopItemDetails"\n{\n"123456"\n{\n"title"\t"Cool Visual Mod"\n}\n}\n}\n')
+
+mod_game = {"appid": "200", "name": "Mod Test Game", "store": "Steam",
+           "dir": str(mod_root / "steamapps/common/Mod Test Game"), "root": str(mod_root)}
+workshop_mods = core.installed_workshop_mods(mod_game)
+assert len(workshop_mods) == 1 and workshop_mods[0]["id"] == "123456" and workshop_mods[0]["title"] == "Cool Visual Mod"
+
+mod_record = {}
+core.note_mod(mod_record, "Cool Visual Mod", False, "Shows a Steam sign-in nag on load")
+core.note_mod(mod_record, "Manual Overhaul Mod", True)
+assert len(mod_record["mods"]) == 2
+
+workshop_folder = core.find_mod_folder(mod_game, "Cool Visual Mod")
+assert workshop_folder == (mod_root / "steamapps/workshop/content/200/123456").resolve()
+manual_folder = core.find_mod_folder(mod_game, "Manual Overhaul Mod")
+assert manual_folder == (mod_root / "steamapps/common/Mod Test Game/Manual Overhaul Mod").resolve()
+assert core.find_mod_folder(mod_game, "Nothing Like This Exists") is None
+
+workshop_entry = mod_record["mods"][0]
+dest = core.quarantine_mod(mod_game, workshop_entry)
+assert not (mod_root / "steamapps/workshop/content/200/123456").exists()
+assert (dest / "mod.dat").is_file()
+core.restore_mod(workshop_entry)
+assert (mod_root / "steamapps/workshop/content/200/123456/mod.dat").is_file()
+
+manual_entry = mod_record["mods"][1]
+core.quarantine_mod(mod_game, manual_entry)
+assert not (mod_root / "steamapps/common/Mod Test Game/Manual Overhaul Mod").exists()
+assert (mod_root / "steamapps/common/Mod Test Game/game.exe").is_file()  # the game itself untouched
+core.restore_mod(manual_entry)
+assert (mod_root / "steamapps/common/Mod Test Game/Manual Overhaul Mod/data.pak").is_file()
+
+mod_text = core.write_record(mod_game, mod_record).read_text()
+assert "Cool Visual Mod" in mod_text and "Manual Overhaul Mod" in mod_text
+assert "mods" in transfer.RECORD_FIELDS
+print("mod checker/uninstaller: Workshop + separable manual mods ok, loose files never guessed at ok")
+
+# Backup now preserves Steam Workshop mods alongside the game, not just the base game's own files.
+backup_dest = tempfile.mkdtemp()
+target = core.backup(mod_game, backup_dest)
+assert (Path(target) / "game/game.exe").is_file()
+assert (Path(target) / "workshop_mods/123456/mod.dat").is_file()
+sums = (Path(target) / "SHA256SUMS").read_text()
+assert "workshop_mods/123456/mod.dat" in sums and "game/game.exe" in sums
+print("backup now preserves Steam Workshop mods alongside the game ok")
+
+# A quarantined DLC/mod's device-local paths never travel in an export.
+export_state = {"200": dict(mod_record)}
+export_entry = export_state["200"]["mods"][0]
+core.quarantine_mod(mod_game, export_entry)
+transfer.export(tmp / "mods-export.oyg", export_state)
+exported_data = json.loads(lzma.decompress((tmp / "mods-export.oyg").read_bytes()))
+exported_mod = exported_data["records"]["200"]["record"]["mods"][0]
+assert "quarantined_at" not in exported_mod and "quarantined_from" not in exported_mod
+core.restore_mod(export_entry)
+print("quarantined DLC/mod paths are device-local and excluded from exports ok")

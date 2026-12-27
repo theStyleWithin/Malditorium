@@ -37,6 +37,14 @@ After a suspiciously quick exit, if you've noted owning a piece of DLC for that 
 - It only ever offers this when a DLC's own files are wholly separate from the base game's - never when Steam's manifest shows the DLC merged into the base game's own install folder. In the merged case, telling the files apart isn't reliably possible without risking the base game itself, so it refuses outright rather than guess.
 - If you ever reinstall through Steam again, Steam will likely want to re-download that DLC, same as if you'd uninstalled it through Steam's own DLC list - that's expected, not a bug.
 
+## Mods carry the same problem, and a looser way to settle it
+
+Mods have the identical issue: some ask the Steam client directly too - a Workshop subscription check, stats, something anti-cheat-adjacent - independent of whether this app has verified you own the game or whether the mod's files are sitting right there on disk. Same answer as DLC: Malditorium won't try to make that check return "yes" without a real Steam client, and "Mod notes" is the same kind of notebook, not a workaround - whether a mod works with Steam closed is something you find out by trying it, never something this app decides for you.
+
+Where mods differ from DLC is what's reasonable once you've decided one is a problem. A mod is normally yours to remove and reinstall at will, through the mod's own installer, Vortex, Mod Organizer 2, or by hand - and easy to get back later from wherever it came from (Nexus Mods, Steam Workshop, elsewhere), unlike DLC, which usually means buying it again or waiting for Steam to let you back in. So "Mod notes" still offers to set a mod's folder aside (the same reversible move, restorable any time, never a delete, and never on a guess - only ever offered when the mod's files are already wholly separate, a Steam Workshop item or a manually installed mod kept in its own subfolder, and refused outright when they're loose and mixed into the game's own files), but doesn't need to be nearly as conservative about it as DLC: there's always a way back in from outside this app too.
+
+Backing up a game now also copies its Steam Workshop mods alongside it, so they aren't lost just because the base game was backed up - though whether a game actually loads them again without Steam running still depends on the game itself, for the same `BIsDlcInstalled`-style reasons above.
+
 ## Batch automation: EULAs yes, receipts no
 
 Malditorium can attach a EULA or license file to every game in one go, because a EULA isn't personal. It's the same document for every owner of that game, often just sitting in the install folder already. Automating that is no different from automating a file copy.

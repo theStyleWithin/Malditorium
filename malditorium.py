@@ -217,6 +217,7 @@ class Window(QWidget):
         self.add_button(extra, "Get Proton (GE)…", self.get_proton)
         extra.addWidget(self.options)
         self.add_button(extra, "DLC notes…", self.open_dlc_notes)
+        self.add_button(extra, "Mod notes…", self.open_mod_notes)
         box.addWidget(self.launching)
         box.addSpacing(12)
         box.addWidget(QLabel("Ownership record"))
@@ -524,32 +525,34 @@ class Window(QWidget):
             self.offer_dlc_investigation(quick_game, quick_record)
 
     def offer_dlc_investigation(self, game, record):
-        """After a suspiciously quick exit, if a DLC you've already noted owning for this game
-        turns out to have its own separate install folder, offers to set it aside and retest
-        without it. Entirely optional (Cancel just skips it), reversible (DLC notes… can restore
-        it), and never a guess at what actually caused the exit - only that it was quick, and that
-        you've told this app about a specific piece of DLC for this game."""
-        candidates = [e for e in record.get("dlc", []) if not e.get("quarantined_at")
-                     and core.find_dlc_folder(game, e["name"])]
+        """After a suspiciously quick exit, if a DLC or mod you've already noted owning/using for
+        this game turns out to have its own separate install folder, offers to set it aside and
+        retest without it. Entirely optional (Cancel just skips it), reversible (DLC notes…/Mod
+        notes… can restore it), and never a guess at what actually caused the exit - only that it
+        was quick, and that you've already told this app about a specific piece of DLC or mod for
+        this game."""
+        candidates = [(kind, e) for kind in (DLC_KIND, MOD_KIND)
+                     for e in record.get(kind["record_key"], [])
+                     if not e.get("quarantined_at") and kind["find_folder"](game, e["name"])]
         if not candidates:
             return
-        names = [e["name"] for e in candidates]
-        name, ok = QInputDialog.getItem(self, "Malditorium",
-            "This exited quickly - might mean it needs Steam. You've noted owning DLC for this "
-            "game that has its own separate install folder. Optional: set one aside and try "
-            "again without it. Nothing is deleted - restore it anytime from DLC notes…\n\n"
-            "Set aside (or Cancel to skip):", names, 0, False)
+        labels = [f"{kind['label']}: {e['name']}" for kind, e in candidates]
+        label, ok = QInputDialog.getItem(self, "Malditorium",
+            "This exited quickly - might mean it needs Steam. You've noted owning DLC or using a "
+            "mod for this game that has its own separate install folder. Optional: set one aside "
+            "and try again without it. Nothing is deleted - restore it anytime from DLC notes…/"
+            "Mod notes…\n\nSet aside (or Cancel to skip):", labels, 0, False)
         if not ok:
             return
-        entry = next(e for e in candidates if e["name"] == name)
+        kind, entry = candidates[labels.index(label)]
         try:
-            core.quarantine_dlc(game, entry)
+            kind["quarantine"](game, entry)
         except RuntimeError as error:
             QMessageBox.warning(self, "Malditorium", str(error))
             return
         core.save(self.state)
         core.write_record(game, record)
-        QMessageBox.information(self, "Malditorium", f'"{name}" set aside. Press Play again to retest.')
+        QMessageBox.information(self, "Malditorium", f'"{entry["name"]}" set aside. Press Play again to retest.')
 
     def set_option(self, key, value):
         if self.game():
@@ -570,7 +573,12 @@ class Window(QWidget):
         self.fill()
 
     def open_dlc_notes(self):
-        DlcNotes(self, self.game(), self.record(), self.state).exec()
+        ItemNotes(self, self.game(), self.record(), self.state, DLC_KIND).exec()
+        core.write_record(self.game(), self.record())
+        self.show_game()
+
+    def open_mod_notes(self):
+        ItemNotes(self, self.game(), self.record(), self.state, MOD_KIND).exec()
         core.write_record(self.game(), self.record())
         self.show_game()
 
@@ -1074,15 +1082,23 @@ class ProtonManager(QDialog):
         self.fill_rows()
 
 
-class DlcNotes(QDialog):
-    """What you've found testing this game's own DLC by hand, one piece at a time, with Steam
-    closed. Never an automatic check - a game's own Steamworks DLC check, if it has one, asks the
-    Steam client for an answer, not this app, so the only honest way to know is to actually try it
-    and write down what happened."""
-    def __init__(self, parent, game, record, state):
+DLC_KIND = {"label": "DLC", "record_key": "dlc", "placeholder": "DLC name, e.g. Sakurajima",
+           "note": core.note_dlc, "remove": core.remove_dlc_note, "find_folder": core.find_dlc_folder,
+           "quarantine": core.quarantine_dlc, "restore": core.restore_dlc}
+MOD_KIND = {"label": "mod", "record_key": "mods", "placeholder": "Mod name, e.g. Cool Visual Mod",
+           "note": core.note_mod, "remove": core.remove_mod_note, "find_folder": core.find_mod_folder,
+           "quarantine": core.quarantine_mod, "restore": core.restore_mod}
+
+
+class ItemNotes(QDialog):
+    """What you've found testing this game's own DLC or mods by hand, one piece at a time, with
+    Steam closed. Never an automatic check - a game's own Steamworks ownership check, if it has
+    one, asks the Steam client for an answer, not this app, so the only honest way to know is to
+    actually try it and write down what happened."""
+    def __init__(self, parent, game, record, state, kind):
         super().__init__(parent)
-        self.game, self.record, self.state = game, record, state
-        self.setWindowTitle(f"DLC notes — {game['name']}")
+        self.game, self.record, self.state, self.kind = game, record, state, kind
+        self.setWindowTitle(f"{kind['label']} notes — {game['name']}")
         self.resize(480, 420)
         box = QVBoxLayout(self)
         box.addWidget(QLabel("Found by playing each one yourself, Steam fully closed - not an automatic check."))
@@ -1091,7 +1107,7 @@ class DlcNotes(QDialog):
         box.addStretch()
         box.addWidget(QLabel("Add or update a finding:"))
         self.name_field = QLineEdit()
-        self.name_field.setPlaceholderText("DLC name, e.g. Sakurajima")
+        self.name_field.setPlaceholderText(kind["placeholder"])
         box.addWidget(self.name_field)
         self.works_field = QComboBox()
         self.works_field.addItems(["Works without Steam", "Needs Steam"])
@@ -1109,7 +1125,7 @@ class DlcNotes(QDialog):
             item = self.rows_box.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
-        entries = self.record.get("dlc", [])
+        entries = self.record.get(self.kind["record_key"], [])
         for entry in entries:
             row = QHBoxLayout()
             mark = "✅" if entry["works"] else "👎"
@@ -1123,7 +1139,7 @@ class DlcNotes(QDialog):
                 restore = QPushButton("Restore")
                 restore.clicked.connect(lambda _=False, e=entry: self.restore_note(e))
                 row.addWidget(restore)
-            elif core.find_dlc_folder(self.game, entry["name"]):
+            elif self.kind["find_folder"](self.game, entry["name"]):
                 set_aside = QPushButton("Set aside…")
                 set_aside.clicked.connect(lambda _=False, e=entry: self.set_aside_note(e))
                 row.addWidget(set_aside)
@@ -1141,7 +1157,7 @@ class DlcNotes(QDialog):
                                "deleted - you can restore it from here anytime.") != QMessageBox.Yes:
             return
         try:
-            core.quarantine_dlc(self.game, entry)
+            self.kind["quarantine"](self.game, entry)
         except RuntimeError as error:
             QMessageBox.warning(self, "Malditorium", str(error))
             return
@@ -1150,7 +1166,7 @@ class DlcNotes(QDialog):
 
     def restore_note(self, entry):
         try:
-            core.restore_dlc(entry)
+            self.kind["restore"](entry)
         except RuntimeError as error:
             QMessageBox.warning(self, "Malditorium", str(error))
             return
@@ -1159,8 +1175,8 @@ class DlcNotes(QDialog):
 
     def save_note(self):
         try:
-            core.note_dlc(self.record, self.name_field.text(), self.works_field.currentIndex() == 0,
-                          self.note_field.text())
+            self.kind["note"](self.record, self.name_field.text(), self.works_field.currentIndex() == 0,
+                              self.note_field.text())
         except RuntimeError as error:
             QMessageBox.warning(self, "Malditorium", str(error))
             return
@@ -1170,12 +1186,13 @@ class DlcNotes(QDialog):
         self.fill_rows()
 
     def remove_note(self, name):
-        entry = next((e for e in self.record.get("dlc", []) if e["name"].lower() == name.strip().lower()), None)
+        entries = self.record.get(self.kind["record_key"], [])
+        entry = next((e for e in entries if e["name"].lower() == name.strip().lower()), None)
         if entry and entry.get("quarantined_at"):
             QMessageBox.warning(self, "Malditorium", "Restore it first - removing this note would lose "
                                 "track of where its files should go back to.")
             return
-        core.remove_dlc_note(self.record, name)
+        self.kind["remove"](self.record, name)
         core.save(self.state)
         self.fill_rows()
 
