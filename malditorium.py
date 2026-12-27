@@ -1,10 +1,10 @@
 import os, re, sys, time
 from pathlib import Path
-from PySide6.QtCore import Qt, QPoint, QSize, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, Qt, QPoint, QSize, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QIcon, QImage, QPixmap, QColor
-from PySide6.QtWidgets import (QApplication, QComboBox, QDateEdit, QDialog, QFileDialog, QHBoxLayout, QInputDialog,
-    QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QStackedWidget, QTabBar,
-    QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDateEdit, QDialog, QFileDialog,
+    QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton,
+    QScrollArea, QStackedWidget, QTabBar, QVBoxLayout, QWidget)
 import core
 import gamepad
 import getproton
@@ -284,9 +284,15 @@ class Window(QWidget):
         left.addLayout(header)
         left.addWidget(self.tabs, 1)
 
+        side_scroll = QScrollArea()
+        side_scroll.setWidget(side)
+        side_scroll.setWidgetResizable(True)
+        side_scroll.setFixedWidth(380)
+        side_scroll.setFrameShape(QScrollArea.NoFrame)
+
         layout = QHBoxLayout(self)
         layout.addLayout(left)
-        layout.addWidget(side)
+        layout.addWidget(side_scroll)
         # Games installed since last time pick up their kept receipts here.
         core.scan_receipts(self.games.values(), self.state)
         core.save(self.state)
@@ -295,6 +301,22 @@ class Window(QWidget):
 
         self.gamepad = gamepad.GamepadThread(self)
         self.gamepad.found.connect(lambda name: self.status.setText(f"Controller connected: {name}"))
+        QApplication.instance().installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        """Lets Up/Down move focus between the detail panel's many stacked controls, same as a
+        gamepad's shoulder buttons already do one at a time via Tab - needed because plain Qt
+        widgets (buttons, line edits) don't treat arrow keys as focus navigation on their own, only
+        a list/grid view does. Any handheld's controller benefits identically; nothing here is
+        specific to one device. Left alone inside a games grid or an open dropdown, where arrows
+        already mean something - moving between items, not between controls."""
+        if event.type() == QEvent.KeyPress and event.key() in (Qt.Key_Up, Qt.Key_Down) \
+                and not isinstance(QApplication.focusWidget(), QAbstractItemView) and isinstance(obj, QWidget):
+            top = obj.window()
+            if top is self or isinstance(top, QDialog):
+                top.focusNextChild() if event.key() == Qt.Key_Down else top.focusPreviousChild()
+                return True
+        return super().eventFilter(obj, event)
 
     def add_button(self, box, text, action, always=False):
         button = QPushButton(text)

@@ -29,7 +29,8 @@ It looks at the actual game files already installed on your computer. If a real 
 - Lets you set one Proton version as your app-wide default, like Steam's own default compatibility tool, or pick a different one per game.
 - Supports more than one person using the same computer, each with their own local profile — no account or internet connection required.
 - Exports everything — purchases, local accounts, and every game's own record, including attached EULAs/receipts — to one file you can move to another device, optionally protected with a password only you know.
-- Full controller support — a connected gamepad navigates the app the same way a keyboard does.
+- Full controller support — a connected gamepad navigates the app the same way a keyboard does, including moving focus between the detail panel's many controls with Up/Down, not just one Tab at a time. Works identically on a Steam Deck, any other handheld PC, or a desktop with a controller plugged in - nothing here is specific to one device.
+- The detail panel scrolls instead of cramming or clipping when there isn't enough vertical room for it (a small or scaled-up handheld screen, a squeezed window), so nothing overlaps or gets cut off.
 - Right-click any game to mark it verified without opening its panel first, or to take it off your day-to-day lists if Steam-free play just didn't work out for it — without ever touching its ownership record.
 - Resize the cover grid (Small to Extra large) to fit however many games you want to see at once.
 - Set a custom cover for any game — point at a PNG you already have (the app just remembers where it lives, it never copies the file), or fetch one from SteamGridDB with your own free API key.
