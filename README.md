@@ -99,6 +99,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how to run it from source, run the te
 
 Read [RISKS.md](RISKS.md) before you rely on this: what the current design does and doesn't protect against, and why it's lower-risk than the Steam sign-in an earlier version used.
 
+## Does my game actually work without Steam?
+
+A community-kept log, built by people actually testing with Steam fully closed: [games confirmed to work](docs/games-that-work.md) and [games that turned out to need Steam anyway](docs/games-that-need-steam.md). Useful even for a game you don't own yet, or can't test yourself - and a two-line pull request if you've tested one that isn't listed.
+
 ## License
 
 [REE Open Source License, Version 2.0](LICENSE).

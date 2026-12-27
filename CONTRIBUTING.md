@@ -78,6 +78,10 @@ Compare that against the checksum given with each release. If you'd rather not t
 
 Batch automation is fine for EULAs/license files (they're the same document for every owner, not tied to any account). It is **never** fine for receipts, purchase dates or anything else that proves one specific account bought one specific game. See RISKS.md's "Batch automation: EULAs yes, receipts no" for why. A PR that bulk-processes, bulk-matches or bulk-imports receipt/purchase data across games will be rejected regardless of how convenient it is, because that's a short step back toward the account-scraping behavior the Steam sign-in was removed for. Proof of purchase stays manual and per-game, on purpose.
 
+## Reporting a game's Steam-free compatibility
+
+No code needed - this is a markdown table, not a feature. Fully quit Steam, test a game through Malditorium, and open a pull request adding one line to [`docs/games-that-work.md`](docs/games-that-work.md) or [`docs/games-that-need-steam.md`](docs/games-that-need-steam.md), whichever fits. Each file says exactly what to include. This is the one place in this project where "I don't own the game but tested someone's report" doesn't apply - only add a line for a game you actually launched and played yourself.
+
 ## Reporting issues
 
 Open a GitHub issue. Include what you ran, what you expected, and what actually happened. If it's a crash, the traceback is usually enough.
