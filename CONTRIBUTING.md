@@ -16,6 +16,7 @@ All of it is plain Python, in the repo root:
 - `getproton.py` — downloads GE-Proton releases from GitHub, checksum-verified.
 - `screenshot_import.py` — local OCR reading of Steam/GOG purchase screenshots.
 - `transfer.py` — Export/Import, for moving your data to another device.
+- `gamepad.py` — optional controller support (translates a gamepad into keyboard navigation).
 - `test_core.py` — the test suite. One script, run top to bottom.
 
 There is no build step for the source itself — these files run directly with Python 3.13 and PySide6.
@@ -26,6 +27,7 @@ There is no build step for the source itself — these files run directly with P
 - PySide6, including the Addons group (`pip install PySide6`)
 - For OCR (optional, used by "Import a screenshot…"): the `tesseract` program and its English language data
 - For Proton (optional, used to run Windows games): `umu-launcher`, or Proton/wine already on your system — the app falls back automatically if neither is installed
+- For controller support (optional): the `evdev` Python package (`pip install evdev`) and read access to `/dev/input`. Without it, controller input is simply off; nothing else is affected
 
 ## Running from source
 
