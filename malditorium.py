@@ -158,10 +158,18 @@ class Window(QWidget):
         self.monitor.setWordWrap(True)
         box.addWidget(self.monitor)
         self.buttons = []
-        for text, action in (("▶  Play", self.play), ("It ran without Steam", lambda: self.mark(True)),
-                             ("It did not", lambda: self.mark(False)), ("Make desktop shortcut", self.shortcut),
-                             ("Back up game…", self.back_up)):
-            self.add_button(box, text, action)
+        self.add_button(box, "▶  Play", self.play)
+        box.addWidget(QLabel("Launch test"))
+        test_row = QHBoxLayout()
+        test_row.addWidget(self.square_button("✅", "It ran without Steam", lambda: self.mark(True)))
+        test_row.addWidget(self.square_button("👎", "It did not", lambda: self.mark(False)))
+        test_row.addStretch()
+        box.addLayout(test_row)
+        tools_row = QHBoxLayout()
+        tools_row.addWidget(self.square_button("🖥", "Make desktop shortcut", self.shortcut))
+        tools_row.addWidget(self.square_button("💾", "Back up game…", self.back_up))
+        tools_row.addStretch()
+        box.addLayout(tools_row)
         self.launching = QWidget()
         extra = QVBoxLayout(self.launching)
         extra.setContentsMargins(0, 0, 0, 0)
@@ -248,6 +256,19 @@ class Window(QWidget):
         button.clicked.connect(lambda *_: self.guard(action))
         box.addWidget(button)
         self.buttons.append(button)
+
+    def square_button(self, symbol, tooltip, action):
+        """A small square button, icon-only (its label is a tooltip), for the Launch test row and
+        the tools next to it."""
+        button = QPushButton(symbol)
+        button.setFixedSize(44, 44)
+        button.setToolTip(tooltip)
+        font = button.font()
+        font.setPixelSize(20)
+        button.setFont(font)
+        button.clicked.connect(lambda *_: self.guard(action))
+        self.buttons.append(button)
+        return button
 
     def guard(self, action):
         if not self.game():
