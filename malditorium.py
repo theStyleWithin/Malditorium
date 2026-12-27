@@ -1,13 +1,14 @@
-import os, sys, time
+import os, re, sys, time
 from pathlib import Path
 from PySide6.QtCore import Qt, QPoint, QSize, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QIcon, QPixmap, QColor
+from PySide6.QtGui import QDesktopServices, QIcon, QImage, QPixmap, QColor
 from PySide6.QtWidgets import (QApplication, QComboBox, QDateEdit, QDialog, QFileDialog, QHBoxLayout, QInputDialog,
     QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QStackedWidget, QTabBar,
     QVBoxLayout, QWidget)
 import core
 import gamepad
 import getproton
+import gridart
 import screenshot_import
 import launcher
 import profile_window
@@ -154,6 +155,20 @@ class Window(QWidget):
         self.bought = QLineEdit()
         self.bought.setPlaceholderText("Date bought, e.g. 2024-01-19")
         self.bought.editingFinished.connect(self.set_bought)
+        self.cover_preview = QLabel()
+        self.cover_preview.setFixedSize(90, 135)
+        self.cover_preview.setScaledContents(True)
+        cover_row = QHBoxLayout()
+        cover_row.addWidget(self.cover_preview)
+        change_cover = QPushButton("Change cover…")
+        change_cover.clicked.connect(lambda *_: self.guard(lambda: self.change_cover_menu(change_cover)))
+        self.change_cover_button = change_cover
+        cover_col = QVBoxLayout()
+        cover_col.addWidget(change_cover)
+        cover_col.addStretch()
+        cover_row.addLayout(cover_col)
+        cover_row.addStretch()
+        box.addLayout(cover_row)
         box.addWidget(self.title)
         box.addWidget(self.status)
         box.addWidget(QLabel("Program to launch"))
@@ -162,7 +177,7 @@ class Window(QWidget):
         self.monitor.setWordWrap(True)
         box.addWidget(self.monitor)
         self.buttons = []
-        self.always_buttons = []
+        self.always_buttons = [self.change_cover_button]
         sections = QHBoxLayout()
         launch_col = QVBoxLayout()
         launch_col.addWidget(QLabel("Launch test"))
@@ -337,7 +352,7 @@ class Window(QWidget):
                 item = QListWidgetItem(text)
                 item.setData(Qt.UserRole, appid)
                 if widget is self.shelf:
-                    pixmap = QPixmap(core.cover(game) or "")
+                    pixmap = QPixmap(core.cover(game, record) or "")
                     if pixmap.isNull():
                         pixmap = QPixmap(120, 180)
                         pixmap.fill(QColor("#3b4252"))
@@ -393,8 +408,10 @@ class Window(QWidget):
             self.title.setText("Pick a game")
             self.status.setText("" if self.games else "No installed games found.")
             self.monitor.setText("")
+            self.cover_preview.clear()
             return
         record = self.record()
+        self.cover_preview.setPixmap(launcher.art(game, (90, 135), record))
         self.title.setText(game["name"])
         if not installed and not record.get("bought"):
             found = core.purchase_date(game["name"])
@@ -861,6 +878,89 @@ class Window(QWidget):
     def open_record(self):
         path = core.write_record(self.game(), self.record())
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
+
+    def change_cover_menu(self, button):
+        menu = QMenu(self)
+        choose_action = menu.addAction("Choose image file…")
+        fetch_action = menu.addAction("Fetch from SteamGridDB…")
+        clear_action = menu.addAction("Clear custom cover")
+        clear_action.setEnabled(bool(self.record().get("cover")))
+        chosen = menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+        if chosen is choose_action:
+            self.choose_cover_file()
+        elif chosen is fetch_action:
+            self.fetch_cover_steamgriddb()
+        elif chosen is clear_action:
+            core.clear_custom_cover(self.record())
+            core.save(self.state)
+            self.show_game()
+
+    def choose_cover_file(self):
+        """Just remembers where the picture already lives - never copies it into the app's own
+        data, so point it at wherever you already keep cover art."""
+        file, _ = QFileDialog.getOpenFileName(self, "Cover image", "", "PNG images (*.png)")
+        if not file:
+            return
+        try:
+            core.set_custom_cover(self.record(), file)
+        except RuntimeError as error:
+            QMessageBox.warning(self, "Malditorium", str(error))
+            return
+        core.save(self.state)
+        self.show_game()
+        self.fill()
+
+    def fetch_cover_steamgriddb(self):
+        """Downloads one cover from SteamGridDB (needs the user's own free API key) and saves it
+        next to their other pictures, then treats it exactly like any other custom cover: just a
+        remembered path. Optional and convenience only - never required to check ownership or
+        launch a game."""
+        key = core.steamgriddb_key()
+        if not key:
+            key, ok = QInputDialog.getText(self, "SteamGridDB API key",
+                "Get a free key at steamgriddb.com (Profile -> Preferences -> API), then paste it here:")
+            if not ok or not key.strip():
+                return
+            key = key.strip()
+            core.set_steamgriddb_key(key)
+        game = self.game()
+        try:
+            matches = gridart.search(game["name"], key)
+            if not matches:
+                QMessageBox.information(self, "Malditorium", "No SteamGridDB match for this game.")
+                return
+            if len(matches) > 1:
+                labels = [match["name"] for match in matches]
+                label, ok = QInputDialog.getItem(self, "SteamGridDB", "Which game?", labels, 0, False)
+                if not ok:
+                    return
+                match = matches[labels.index(label)]
+            else:
+                match = matches[0]
+            images = gridart.grids(match["id"], key)
+            if not images:
+                QMessageBox.information(self, "Malditorium", "SteamGridDB has no cover art for this game.")
+                return
+            labels = [f"{image['width']}x{image['height']}" for image in images]
+            label, ok = QInputDialog.getItem(self, "SteamGridDB", "Which cover?", labels, 0, False)
+            if not ok:
+                return
+            image = images[labels.index(label)]
+            data = gridart.download(image["url"])
+        except RuntimeError as error:
+            QMessageBox.warning(self, "Malditorium", str(error))
+            return
+        picture = QImage.fromData(data)
+        if picture.isNull():
+            QMessageBox.warning(self, "Malditorium", "That didn't look like an image.")
+            return
+        safe_name = re.sub(r"[^\w -]", "", game["name"]).strip() or game["appid"]
+        dest = core.cover_download_dir() / f"{safe_name}.png"
+        picture.save(str(dest), "PNG")
+        core.set_custom_cover(self.record(), dest)
+        core.save(self.state)
+        self.show_game()
+        self.fill()
 
     def closeEvent(self, event):
         if self.worker and self.worker.isRunning():

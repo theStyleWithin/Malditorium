@@ -602,3 +602,80 @@ for size_name, (size_w, size_h) in launcher.SIZES.items():
     assert pixmap.width() == size_w and pixmap.height() == size_h, (size_name, pixmap.width(), pixmap.height())
 assert "Medium" in launcher.SIZES and launcher.SIZES["Medium"] == (120, 180)
 print("cover size variants render at the exact requested dimensions ok")
+
+# Custom cover: just a remembered path, never copied, and must fall back if the file disappears.
+custom_cover_dir = tempfile.mkdtemp()
+custom_cover_path = Path(custom_cover_dir, "my-cover.png")
+custom_cover_path.write_bytes(b"\x89PNGfakebytes")
+cover_game = {"appid": "99003", "name": "Cover Test Game", "root": ""}
+cover_record = {}
+assert core.cover(cover_game, cover_record) is None
+core.set_custom_cover(cover_record, custom_cover_path)
+assert cover_record["cover"] == str(custom_cover_path)
+assert core.cover(cover_game, cover_record) == str(custom_cover_path)
+custom_cover_path.unlink()
+assert core.cover(cover_game, cover_record) is None, "a missing custom cover file must fall back, not crash"
+try:
+    core.set_custom_cover(cover_record, custom_cover_path); raise AssertionError("accepted a non-existent file")
+except RuntimeError:
+    pass
+print("custom cover: remembered by path, never copied, falls back if missing ok")
+
+# gridart: SteamGridDB fetching, against a faked HTTP layer (this session can't reach the real API).
+import json as _json, urllib.error as _urlerror
+from unittest import mock as _mock
+import gridart
+
+
+class _FakeResponse:
+    def __init__(self, body):
+        self.body = body
+
+    def read(self):
+        return self.body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _fake_urlopen(request, timeout=None):
+    if "search/autocomplete" in request.full_url:
+        return _FakeResponse(_json.dumps({"success": True, "data": [{"id": 42, "name": "Fake Game"}]}).encode())
+    if "/grids/game/" in request.full_url:
+        return _FakeResponse(_json.dumps({"success": True, "data": [
+            {"id": 1, "url": "https://cdn2.steamgriddb.com/grid/a.png", "width": 600, "height": 900},
+        ]}).encode())
+    raise AssertionError("unexpected URL " + request.full_url)
+
+
+with _mock.patch("gridart.urllib.request.urlopen", _fake_urlopen):
+    assert gridart.search("Fake Game", "key") == [{"id": 42, "name": "Fake Game"}]
+    found_grids = gridart.grids(42, "key")
+    assert found_grids[0]["url"].endswith("a.png") and found_grids[0]["width"] == 600
+
+try:
+    gridart.search("x", ""); raise AssertionError("should require an API key")
+except RuntimeError as error:
+    assert "API key" in str(error)
+
+
+def _fake_401(request, timeout=None):
+    raise _urlerror.HTTPError(request.full_url, 401, "Unauthorized", {}, io.BytesIO(b""))
+
+
+with _mock.patch("gridart.urllib.request.urlopen", _fake_401):
+    try:
+        gridart.search("x", "bad-key"); raise AssertionError("should surface a bad key clearly")
+    except RuntimeError as error:
+        assert "rejected" in str(error)
+
+with _mock.patch("gridart.urllib.request.urlopen", lambda request, timeout=None: _FakeResponse(b"\x89PNGrawbytes")):
+    assert gridart.download("https://cdn2.steamgriddb.com/grid/a.png") == b"\x89PNGrawbytes"
+
+assert core.steamgriddb_key() == ""
+core.set_steamgriddb_key("test-api-key-123")
+assert core.steamgriddb_key() == "test-api-key-123"
+print("gridart (SteamGridDB) fetch logic + key storage ok")

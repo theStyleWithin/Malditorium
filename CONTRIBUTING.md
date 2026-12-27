@@ -17,6 +17,7 @@ All of it is plain Python, in the repo root:
 - `screenshot_import.py` — local OCR reading of Steam/GOG purchase screenshots.
 - `transfer.py` — Export/Import, for moving your data to another device.
 - `gamepad.py` — optional controller support (translates a gamepad into keyboard navigation).
+- `gridart.py` — optional cover art fetching from SteamGridDB (stdlib `urllib` only, no new dependency).
 - `test_core.py` — the test suite. One script, run top to bottom.
 
 There is no build step for the source itself — these files run directly with Python 3.13 and PySide6.

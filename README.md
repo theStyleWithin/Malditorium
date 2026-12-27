@@ -31,6 +31,8 @@ It looks at the actual game files already installed on your computer. If a real 
 - Exports everything — purchases, local accounts, and every game's own record, including attached EULAs/receipts — to one file you can move to another device, optionally protected with a password only you know.
 - Full controller support — a connected gamepad navigates the app the same way a keyboard does.
 - Right-click any game to mark it verified without opening its panel first, or to take it off your day-to-day lists if Steam-free play just didn't work out for it — without ever touching its ownership record.
+- Resize the cover grid (Small to Extra large) to fit however many games you want to see at once.
+- Set a custom cover for any game — point at a PNG you already have (the app just remembers where it lives, it never copies the file), or fetch one from SteamGridDB with your own free API key.
 
 ## Who is this for?
 

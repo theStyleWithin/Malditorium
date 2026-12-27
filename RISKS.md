@@ -22,6 +22,8 @@ None of this means Malditorium can never use the internet for anything. Some opt
 
 The actual rule is narrower and more important: **checking what you own, and launching a game, must never require an internet connection.** Nothing about verifying your library or starting a game depends on being online. If your internet is down, or you're banned, or a storefront's servers are gone entirely, the games this app covers still launch. A convenience feature can use the internet. The core of the app never has to.
 
+Two features go a step further than "opens your browser" and have the app make a request itself: downloading a GE-Proton build from GitHub's releases (checksum-verified before use), and fetching cover art from SteamGridDB (needs your own free SteamGridDB API key, kept locally with your other settings). Neither is Steam or GOG, neither is tied to any account of yours on either, and neither one is ever required to check ownership or launch a game - a cover image is purely cosmetic, same as choosing your own PNG file for one instead.
+
 ## Batch automation: EULAs yes, receipts no
 
 Malditorium can attach a EULA or license file to every game in one go, because a EULA isn't personal. It's the same document for every owner of that game, often just sitting in the install folder already. Automating that is no different from automating a file copy.

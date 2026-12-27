@@ -92,7 +92,10 @@ def scan():
     return sorted(games.values(), key=lambda g: g["name"].lower())
 
 
-def cover(game):
+def cover(game, record=None):
+    custom = (record or {}).get("cover")
+    if custom and Path(custom).is_file():
+        return custom
     if not game.get("root"):
         return None
     cache = Path(game["root"]) / "appcache/librarycache"
@@ -101,6 +104,50 @@ def cover(game):
         for hit in cache.glob(pattern):
             return str(hit)
     return None
+
+
+def pictures():
+    try:
+        config = (HOME / ".config/user-dirs.dirs").read_text()
+        found = re.search(r'^XDG_PICTURES_DIR="(.*)"', config, re.M)
+        if found:
+            return Path(found[1].replace("$HOME", str(HOME)))
+    except OSError:
+        pass
+    return HOME / "Pictures"
+
+
+def cover_download_dir():
+    """Where a fetched cover (e.g. from SteamGridDB) is saved - a normal, visible folder, not
+    hidden away in the app's own data, since a custom cover is always just a remembered path."""
+    folder = pictures() / "Malditorium covers"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def set_custom_cover(record, path):
+    """Just remembers where the picture already lives on disk. Never copies it into the app's own
+    data, so it keeps working after a reboot as long as the file stays where it was."""
+    path = Path(path)
+    if not path.is_file():
+        raise RuntimeError("That file doesn't exist.")
+    record["cover"] = str(path)
+
+
+def clear_custom_cover(record):
+    record.pop("cover", None)
+
+
+def steamgriddb_key():
+    """The user's own free SteamGridDB API key, kept with the app's other local settings. Empty
+    string if none has been entered yet."""
+    return load().get("_settings", {}).get("steamgriddb_key", "")
+
+
+def set_steamgriddb_key(key):
+    state = load()
+    state.setdefault("_settings", {})["steamgriddb_key"] = key
+    save(state)
 
 
 def executables(game, folder=None):

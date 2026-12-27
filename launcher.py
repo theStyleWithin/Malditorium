@@ -29,9 +29,9 @@ def arrange(games, state, search="", order="Name", favourites=False, show_hidden
 SIZES = {"Small": (90, 135), "Medium": (120, 180), "Large": (160, 240), "Extra large": (210, 315)}
 
 
-def art(game, size=SIZES["Medium"]):
+def art(game, size=SIZES["Medium"], record=None):
     width, height = size
-    pixmap = QPixmap(core.cover(game) or "")
+    pixmap = QPixmap(core.cover(game, record) or "")
     if not pixmap.isNull():
         return pixmap.scaled(width, height, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation).copy(0, 0, width, height)
     pixmap = QPixmap(width, height)
@@ -97,7 +97,7 @@ class AllGames(QWidget):
             text = mark + game["name"]
             if not covers:
                 text += f"   ({game['store']}, {duration(record.get('seconds', 0))}, last played {when(record.get('last_played'))})"
-            item = QListWidgetItem(QIcon(art(game, (width, height))), text)
+            item = QListWidgetItem(QIcon(art(game, (width, height), record)), text)
             item.setData(Qt.UserRole, game["appid"])
             item.setToolTip("Removed from the list - right-click to add it back" if record.get("hidden")
                            else f"{game['store']} game")
