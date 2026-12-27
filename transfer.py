@@ -6,6 +6,7 @@ from PySide6.QtGui import QImage
 import bio, core, profile_window
 
 KIND = "malditorium-export"
+OLD_KINDS = ("ownyourgamestool-export",)  # this app's name before Malditorium
 LIMIT = 500_000_000
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}( \d{2}:\d{2} [+-]\d{4})?")
 
@@ -33,14 +34,14 @@ def export(file, state):
 
 def read(file):
     """Check the whole file before anything is changed. It is only ever treated as data."""
-    wrong = RuntimeError("That is not an malditorium export, or it is damaged.")
+    wrong = RuntimeError("That is not a Malditorium (or ownyourgamestool) export, or it is damaged.")
     try:
         raw = Path(file).read_bytes()
         text = lzma.LZMADecompressor().decompress(raw, max_length=LIMIT + 1)
         if len(text) > LIMIT:
             raise wrong
         data = json.loads(text)
-        if data["kind"] != KIND or data["version"] != 1:
+        if data["kind"] not in (KIND, *OLD_KINDS) or data["version"] != 1:
             raise wrong
         purchases = {}
         for name, date, source in data["purchases"].values():
