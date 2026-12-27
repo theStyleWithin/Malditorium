@@ -467,6 +467,17 @@ def wrapped(exe):
     return any(table[i:i + 8].rstrip(b"\0") == b".bind" for i in range(0, len(table), 40))
 
 
+def log_launch(record, estimate, elapsed):
+    """Keeps a short local history of how quickly a game exited after Play, next to the Steam-need
+    estimate at the time. For reviewing and improving that estimate later. Nothing here is
+    uploaded anywhere; it's the same local record.json every other per-game fact already lives in."""
+    entry = {"when": time.strftime("%Y-%m-%d %H:%M"), "elapsed": round(elapsed), "estimate": estimate}
+    history = record.setdefault("launches", [])
+    history.append(entry)
+    del history[:-20]
+    return entry
+
+
 def steam_need(folder, exe=None):
     """An estimate of how much a game leans on Steam. Testing with Steam closed is the real answer."""
     base = Path(folder)
@@ -653,6 +664,10 @@ def write_record(game, record):
 ## Attached copies
 (stored compressed, in this folder, as a matching .xz file)
 {chr(10).join('- ' + f for f in files) or '- None yet. Add the EULA and the store terms.'}
+
+## Launch history
+(local only; for reviewing and improving the Steam-need estimate, never uploaded anywhere)
+{chr(10).join(f"- {e['when']} — exited after {e['elapsed']}s (estimated need: {e['estimate']})" for e in record.get("launches", [])) or '- None yet.'}
 """
     (folder / "RECORD.md").write_text(text)
     return folder / "RECORD.md"

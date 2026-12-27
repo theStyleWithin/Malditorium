@@ -99,6 +99,7 @@ class Window(QWidget):
         self.tabs = Pages()
         self.shelf, self.library = QListWidget(), QListWidget()
         self.running = {}
+        self.launch_started = {}
         self.every = launcher.AllGames(lambda: self.fill())
         self.tabs.addTab(self.every, "All games")
         self.shelf.setViewMode(QListWidget.IconMode)
@@ -153,6 +154,9 @@ class Window(QWidget):
         box.addWidget(self.status)
         box.addWidget(QLabel("Program to launch"))
         box.addWidget(self.exe)
+        self.monitor = QLabel()
+        self.monitor.setWordWrap(True)
+        box.addWidget(self.monitor)
         self.buttons = []
         for text, action in (("▶  Play", self.play), ("It ran without Steam", lambda: self.mark(True)),
                              ("It did not", lambda: self.mark(False)), ("Make desktop shortcut", self.shortcut),
@@ -324,6 +328,7 @@ class Window(QWidget):
         if not game:
             self.title.setText("Pick a game")
             self.status.setText("" if self.games else "No installed games found.")
+            self.monitor.setText("")
             return
         record = self.record()
         self.title.setText(game["name"])
@@ -352,6 +357,19 @@ class Window(QWidget):
         if not record.get("tested") and not gog_game:
             text += f"\n\nEstimated Steam need. {core.NEEDS[self.need(game)]}."
         self.status.setText(text)
+        self.update_monitor()
+
+    def update_monitor(self):
+        """Live status for the selected game, right above Play: whether it's running now, and for
+        how long. A quick exit after Play is also logged per-game, to help review and improve the
+        Steam-need estimate above later."""
+        game = self.game()
+        appid = game["appid"] if game else None
+        if appid and appid in self.running:
+            elapsed = time.monotonic() - self.launch_started.get(appid, time.monotonic())
+            self.monitor.setText(f"●  Running — {launcher.duration(round(elapsed))}")
+        else:
+            self.monitor.setText("")
 
     def pick_exe(self):
         record = self.record()
@@ -374,10 +392,12 @@ class Window(QWidget):
         record["args"] = self.options.text()
         process = core.launch(self.game(), record)
         self.running[appid] = [process, time.monotonic()]
+        self.launch_started[appid] = time.monotonic()
         record["last_played"] = int(time.time())
         core.save(self.state)
         self.status.setText("Launching. The first start can take a few minutes. When you have seen the game run "
                             "(or Steam pop up), record the result below.")
+        self.update_monitor()
 
     def count_time(self, appid, now):
         record = self.state.setdefault(appid, {})
@@ -386,12 +406,26 @@ class Window(QWidget):
 
     def tick(self):
         ended = [a for a, (process, _) in self.running.items() if process.poll() is not None]
+        quick = None
         for appid in ended:
+            elapsed = time.monotonic() - self.launch_started.pop(appid, time.monotonic())
             self.count_time(appid, time.monotonic())
             del self.running[appid]
+            game = self.games.get(appid)
+            if game:
+                record = self.state.setdefault(appid, {})
+                core.log_launch(record, self.need(game), elapsed)
+                core.write_record(game, record)
+                selected = self.game()
+                if elapsed < 15 and selected and selected["appid"] == appid:
+                    quick = launcher.duration(round(elapsed))
         if ended:
             core.save(self.state)
             self.fill()
+        self.update_monitor()
+        if quick:
+            self.status.setText(self.status.text() + f"\n\nExited after {quick} — that's quick. Did it actually "
+                                "run, or pop up Steam or an error? Record the result below.")
 
     def set_option(self, key, value):
         if self.game():

@@ -403,3 +403,12 @@ assert ".xz" not in record_text.split("## Attached copies")[1].split("\n", 2)[-1
 url = core.eula_search_url("Example Game")
 assert url.startswith("https://duckduckgo.com/html/?q=") and "Example" in url
 print("attached document compression and eula search ok")
+
+launch_record = {}
+core.log_launch(launch_record, "high", 7.4)
+core.log_launch(launch_record, "low", 612.3)
+assert launch_record["launches"][0]["elapsed"] == 7 and launch_record["launches"][1]["elapsed"] == 612
+launch_doc = core.write_record(record_game, launch_record).read_text()
+assert "## Launch history" in launch_doc and "exited after 7s (estimated need: high)" in launch_doc
+assert "exited after 612s (estimated need: low)" in launch_doc
+print("launch history document ok")
