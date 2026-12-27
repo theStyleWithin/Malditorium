@@ -103,6 +103,10 @@ Read [RISKS.md](RISKS.md) before you rely on this: what the current design does 
 
 A community-kept log, built by people actually testing with Steam fully closed: [games confirmed to work](docs/games-that-work.md) and [games that turned out to need Steam anyway](docs/games-that-need-steam.md). Useful even for a game you don't own yet, or can't test yourself - and a two-line pull request if you've tested one that isn't listed.
 
+## Roadmap
+
+- **More accurate Steam-need estimates.** The app currently guesses how likely a game is to need Steam (Low/Medium/High/unsure) from its files alone, before anyone has actually tested it - that's a hard thing to get right this early, not a bug. As real results come in from actual testing and the community compatibility log above, individual games' estimates will be corrected to match what's actually been confirmed, instead of being left at the original guess.
+
 ## License
 
 [REE Open Source License, Version 2.0](LICENSE).
