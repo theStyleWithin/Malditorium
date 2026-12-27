@@ -127,7 +127,7 @@ class Window(QWidget):
         self.page.closed.connect(lambda: self.tabs.setCurrentIndex(0))
         self.tabs.profile.clicked.connect(lambda *_: self.open_account(profile_window.enter))
         self.tabs.switch.clicked.connect(lambda *_: self.open_account(profile_window.switch))
-        for widget in (self.every.list, self.shelf, self.library, self.gog_library):
+        for widget in (self.every.list, self.shelf, self.library, self.gog_library, self.bought_list):
             widget.currentItemChanged.connect(lambda *_: self.show_game())
         self.tabs.currentChanged.connect(lambda *_: self.show_game())
 
@@ -159,6 +159,7 @@ class Window(QWidget):
         self.monitor.setWordWrap(True)
         box.addWidget(self.monitor)
         self.buttons = []
+        self.always_buttons = []
         sections = QHBoxLayout()
         launch_col = QVBoxLayout()
         launch_col.addWidget(QLabel("Launch test"))
@@ -201,11 +202,11 @@ class Window(QWidget):
         box.addSpacing(12)
         box.addWidget(QLabel("Ownership record"))
         box.addWidget(self.bought)
-        self.add_button(box, "Get purchase date…", self.proof)
-        self.add_button(box, "Import a screenshot…", self.import_screenshot)
-        self.add_button(box, "Attach EULA or terms…", self.attach)
-        self.add_button(box, "Look up EULA online…", self.lookup_eula)
-        self.add_button(box, "Open record", self.open_record)
+        self.add_button(box, "Get purchase date…", self.proof, always=True)
+        self.add_button(box, "Import a screenshot…", self.import_screenshot, always=True)
+        self.add_button(box, "Attach EULA or terms…", self.attach, always=True)
+        self.add_button(box, "Look up EULA online…", self.lookup_eula, always=True)
+        self.add_button(box, "Open record", self.open_record, always=True)
         box.addStretch(3)
         box.addWidget(self.page.manage)
         box.addStretch(1)
@@ -271,11 +272,11 @@ class Window(QWidget):
         self.gamepad = gamepad.GamepadThread(self)
         self.gamepad.found.connect(lambda name: self.status.setText(f"Controller connected: {name}"))
 
-    def add_button(self, box, text, action):
+    def add_button(self, box, text, action, always=False):
         button = QPushButton(text)
         button.clicked.connect(lambda *_: self.guard(action))
         box.addWidget(button)
-        self.buttons.append(button)
+        (self.always_buttons if always else self.buttons).append(button)
 
     def square_button(self, symbol, tooltip, action):
         """A small square button, icon-only (its label is a tooltip), for the Launch test row and
@@ -306,10 +307,15 @@ class Window(QWidget):
         self.every.fill(self.games.values(), self.state, keep and keep["appid"])
         self.verified.setText("✓ verified user=true" if core.verified() else "Not verified yet: install any Steam game, then press Update purchases")
         self.bought_list.clear()
-        installed = {core.words(g["name"]) for g in self.games.values()}
+        by_name = {core.words(g["name"]): appid for appid, g in self.games.items()}
         for date, name in core.purchases():
-            here = "   (installed)" if core.words(name) in installed else ""
-            self.bought_list.addItem(f"{date}   {name}{here}")
+            appid = by_name.get(core.words(name))
+            here = "   (installed)" if appid else ""
+            item = QListWidgetItem(f"{date}   {name}{here}")
+            item.setData(Qt.UserRole, appid or core.purchase_only_id(name))
+            if not appid:
+                item.setData(Qt.UserRole + 1, name)  # not installed: game() needs the name too
+            self.bought_list.addItem(item)
         for appid, game in self.games.items():
             record = self.state.get(appid, {})
             mark = "" if not record.get("tested") else ("  ✓" if record.get("works") else "  ✗ needs Steam")
@@ -349,6 +355,13 @@ class Window(QWidget):
             widget = self.every.list
         if widget is not None and widget is getattr(self, "gog_page", None):
             widget = self.gog_library
+        if widget is self.bought_list:
+            item = widget.currentItem()
+            if not item:
+                return None
+            appid = item.data(Qt.UserRole)
+            name = item.data(Qt.UserRole + 1)
+            return self.games.get(appid) if name is None else core.virtual_game(name)
         item = widget.currentItem() if widget in (self.every.list, self.shelf, self.library, self.gog_library) else None
         return self.games.get(item.data(Qt.UserRole)) if item else None
 
@@ -359,7 +372,10 @@ class Window(QWidget):
         if not hasattr(self, "buttons"):
             return
         game = self.game()
+        installed = bool(game and game.get("dir"))
         for button in self.buttons:
+            button.setEnabled(bool(game) and installed)
+        for button in self.always_buttons:
             button.setEnabled(bool(game))
         self.exe.clear()
         self.bought.clear()
@@ -373,6 +389,19 @@ class Window(QWidget):
             return
         record = self.record()
         self.title.setText(game["name"])
+        if not installed and not record.get("bought"):
+            found = core.purchase_date(game["name"])
+            if found:
+                record["bought"] = found
+                core.save(self.state)
+        self.bought.setText(record.get("bought", ""))
+        if not installed:
+            self.played.setText("Not installed")
+            self.status.setText("Not installed right now. You can still record that you own it: "
+                                "attach its EULA/license, note the purchase date, or import a screenshot "
+                                "of the receipt - none of that needs the game's files on disk.")
+            self.update_monitor()
+            return
         self.played.setText(f"Played {launcher.duration(record.get('seconds', 0))}  •  "
                             f"last played {launcher.when(record.get('last_played'))}")
         self.runner.addItem("Automatic", "auto")
@@ -384,7 +413,6 @@ class Window(QWidget):
         self.exe.addItems(core.executables(game, record.get("play_from")))
         if record.get("exe"):
             self.exe.setCurrentText(record["exe"])
-        self.bought.setText(record.get("bought", ""))
         gog_game = game["store"] == "GOG"
         if not record.get("tested"):
             text = ("GOG game. Press Play, then say what happened." if gog_game

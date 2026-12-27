@@ -623,6 +623,31 @@ def purchases():
     return sorted(((date, name) for name, date, _ in load_ledger().values()), reverse=True)
 
 
+def purchase_only_id(name):
+    """A stable key for a purchased-but-not-installed game, so proof of purchase (a EULA, a
+    receipt) can still be attached to it. The same name always gets the same key, so reopening
+    the app, or this game staying uninstalled for years, doesn't lose anything already attached."""
+    return "purchase-" + hashlib.sha1(words(name).encode()).hexdigest()[:16]
+
+
+def virtual_game(name):
+    """A placeholder for a purchased game that isn't installed: enough to record ownership
+    against (attach a EULA, note the purchase date), nothing that implies it can be launched."""
+    return {"appid": purchase_only_id(name), "name": name, "store": "Unknown", "dir": "", "root": "", "prefix": ""}
+
+
+def purchase_date(name):
+    """The date already on record for this purchase, by name - the same ledger "All purchases"
+    reads from. For a game that isn't installed, there's no record to scan a fresh receipt
+    against, but the date is usually already known; this is how its own Ownership record
+    picks that date up without the user re-entering it."""
+    key = words(name)
+    for stored_name, date, _ in load_ledger().values():
+        if words(stored_name) == key:
+            return date
+    return None
+
+
 def discard_old_copies():
     """Earlier builds kept whole pages and emails. Take what is needed from them, then delete those copies."""
     old = [f for pattern in ("receipts/*", "records/*/*") for f in DATA.glob(pattern)]
@@ -680,9 +705,10 @@ def display_name(game):
 
 
 def write_record(game, record):
+    installed = bool(game.get("dir"))
     gog_game = game.get("store") == "GOG"
-    store = "GOG" if gog_game else "Steam"
-    terms = "GOG User Agreement" if gog_game else "Steam Subscriber Agreement"
+    store = "GOG" if gog_game else ("Steam" if installed else (game.get("store") or "Unknown"))
+    terms = "GOG User Agreement" if gog_game else "Steam Subscriber Agreement" if installed else "the store's own terms"
     folder = record_dir(game)
     files = sorted(f.name.removesuffix(".xz") for f in folder.iterdir() if f.name != "RECORD.md")
     tested = record.get("tested")
@@ -691,16 +717,17 @@ def write_record(game, record):
     if not record.get("bought"):
         owned = "No purchase date recorded"
     result = f"{'Yes' if record.get('works') else 'No'}, tested {tested}" if tested else "Not tested yet"
+    game_id = "Not installed; tracked by name only" if not installed else game["appid"].removeprefix("gog-")
     text = f"""# Ownership record (my own record, not a license)
 
 - **Game:** {game['name']}
 - **Purchase:** {owned}
 - **Signed-in check:** {'verified user=true' if verified() else 'not done'}
-- **{store} game ID:** {game['appid'].removeprefix('gog-')}
+- **{store} game ID:** {game_id}
 - **Bought from:** {store}, on {record.get('bought') or '(date not entered)'}
 - **Date taken from:** {record.get('bought_source') or 'Typed by me'}
 - **Licensed under:** the {terms} and the game's EULA
-- **Runs without {store}'s launcher:** {result}
+- **Runs without {store}'s launcher:** {result if installed else 'Not installed, so not tested'}
 - **Backup:** {record.get('backup') or 'None'}
 
 ## Attached copies

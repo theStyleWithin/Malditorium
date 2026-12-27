@@ -480,3 +480,21 @@ attached, skipped = core.batch_attach_eulas([batch_a, batch_b], batch_state)
 assert attached == ["Batch Game A"] and skipped == ["Batch Game B"], (attached, skipped)
 assert list(core.record_dir(batch_a).glob("*.xz"))
 print("batch eula attach ok")
+
+uninstalled_ledger = {"a": ["Stardew Valley", "2022-05-01", "Typed by me"]}
+core.save_ledger(uninstalled_ledger)
+assert core.purchase_date("Stardew Valley") == "2022-05-01"
+assert core.purchase_date("Nonexistent Game") is None
+vgame1 = core.virtual_game("Stardew Valley")
+vgame2 = core.virtual_game("stardew   valley!!")
+assert vgame1["appid"] == vgame2["appid"], "same name should give the same stable id"
+assert vgame1["dir"] == "" and vgame1["store"] == "Unknown"
+uninstalled_eula = tmp / "uninstalled-eula.txt"
+uninstalled_eula.write_text("End user license agreement for Stardew Valley." * 10)
+core.attach(vgame1, uninstalled_eula)
+uninstalled_record = {"bought": "2022-05-01"}
+uninstalled_path = core.write_record(vgame1, uninstalled_record)
+uninstalled_text = uninstalled_path.read_text()
+assert "Not installed; tracked by name only" in uninstalled_text
+assert "Not installed, so not tested" in uninstalled_text
+print("virtual (uninstalled) game ownership record ok")
