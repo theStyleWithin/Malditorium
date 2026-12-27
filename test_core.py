@@ -389,3 +389,17 @@ del sys.frozen
 sys.executable = old_exe
 assert shot.bundled_tesseract() is None  # not frozen: no bundled copy claimed
 print("bundled tesseract path ok")
+
+doc = tmp / "sample-eula.txt"
+doc.write_text("End user license agreement text. " * 200)
+record_game = {"appid": "555", "name": "Record Test Game", "store": "Steam"}
+attached = core.attach(record_game, doc)
+assert attached.suffix == ".xz" and attached.stat().st_size < doc.stat().st_size
+assert core.decompressed(attached).read_bytes() == doc.read_bytes()
+assert core.attach(record_game, doc) == attached  # the same file isn't stored twice
+record_text = core.write_record(record_game, {}).read_text()
+assert "sample-eula.txt" in record_text
+assert ".xz" not in record_text.split("## Attached copies")[1].split("\n", 2)[-1]
+url = core.eula_search_url("Example Game")
+assert url.startswith("https://duckduckgo.com/html/?q=") and "Example" in url
+print("attached document compression and eula search ok")

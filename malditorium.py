@@ -180,6 +180,7 @@ class Window(QWidget):
         self.add_button(box, "Get purchase date…", self.proof)
         self.add_button(box, "Import a screenshot…", self.import_screenshot)
         self.add_button(box, "Attach EULA or terms…", self.attach)
+        self.add_button(box, "Look up EULA online…", self.lookup_eula)
         self.add_button(box, "Open record", self.open_record)
         box.addStretch(3)
         box.addWidget(self.page.manage)
@@ -657,6 +658,11 @@ class Window(QWidget):
         for file in files:
             core.attach(self.game(), file)
         core.write_record(self.game(), self.record())
+
+    def lookup_eula(self):
+        """Opens a search for this game's own EULA in the system browser. This app makes no
+        request itself; whatever page you find and save, Attach EULA or terms… stores it."""
+        QDesktopServices.openUrl(QUrl(core.eula_search_url(self.game()["name"])))
 
     def open_record(self):
         path = core.write_record(self.game(), self.record())

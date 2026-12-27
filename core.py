@@ -1,5 +1,5 @@
 """malditorium core: find Steam games, run them without Steam, back up, record. Never edits game files."""
-import email, hashlib, html, json, lzma, os, re, shlex, shutil, subprocess, sys, time
+import email, hashlib, html, json, lzma, os, re, shlex, shutil, subprocess, sys, tempfile, time, urllib.parse
 from datetime import datetime
 from email import policy
 from email.utils import parsedate_to_datetime
@@ -373,17 +373,34 @@ def record_dir(game):
 
 
 def attach(game, file):
+    """Copies a EULA, terms page or similar document into this game's own record, compressed
+    so it doesn't take up much space. The same document is never stored twice."""
     if is_proof(Path(file)):
         raise RuntimeError("That is a receipt or Licenses page, which holds account details. Use Get purchase date instead.")
     digest = sha256(file)
     for old in record_dir(game).iterdir():
-        if old.is_file() and sha256(old) == digest:
+        if old.suffix == ".xz" and sha256(decompressed(old)) == digest:
             return old
-    target = record_dir(game) / Path(file).name
+    target = record_dir(game) / (Path(file).name + ".xz")
     if target.exists():
         target = target.with_name(f"{int(time.time())}-{target.name}")
-    shutil.copy2(file, target)
+    with open(file, "rb") as source, lzma.open(target, "wb", preset=6) as dest:
+        shutil.copyfileobj(source, dest)
     return target
+
+
+def decompressed(path):
+    """The original bytes of a document attach() stored, as a temporary file you can open or hash."""
+    out = Path(tempfile.mkdtemp()) / Path(path).stem
+    with lzma.open(path, "rb") as source, open(out, "wb") as dest:
+        shutil.copyfileobj(source, dest)
+    return out
+
+
+def eula_search_url(name):
+    """A search engine link for this game's own EULA. Opened in your own browser; this app
+    never fetches it itself, so looking one up contacts no store's server from here."""
+    return "https://duckduckgo.com/html/?q=" + urllib.parse.quote(f"{name} end user license agreement EULA")
 
 
 def plain(markup):
@@ -614,7 +631,7 @@ def write_record(game, record):
     store = "GOG" if gog_game else "Steam"
     terms = "GOG User Agreement" if gog_game else "Steam Subscriber Agreement"
     folder = record_dir(game)
-    files = sorted(f.name for f in folder.iterdir() if f.name != "RECORD.md")
+    files = sorted(f.name.removesuffix(".xz") for f in folder.iterdir() if f.name != "RECORD.md")
     tested = record.get("tested")
     who = display_name(game)
     owned = f"bought=true ({who})" if who else "bought=true"
@@ -634,6 +651,7 @@ def write_record(game, record):
 - **Backup:** {record.get('backup') or 'None'}
 
 ## Attached copies
+(stored compressed, in this folder, as a matching .xz file)
 {chr(10).join('- ' + f for f in files) or '- None yet. Add the EULA and the store terms.'}
 """
     (folder / "RECORD.md").write_text(text)
