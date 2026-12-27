@@ -247,6 +247,11 @@ class Window(QWidget):
         protons_button.setFixedWidth(120)
         protons_button.clicked.connect(lambda *_: self.manage_protons())
         moving.addWidget(protons_button)
+        eulas_button = QPushButton("Attach EULAs…")
+        eulas_button.setToolTip("Attach every game's own bundled EULA/license file, where it can find one")
+        eulas_button.setFixedWidth(120)
+        eulas_button.clicked.connect(lambda *_: self.batch_attach_eulas())
+        moving.addWidget(eulas_button)
         moving.addStretch()
         corner.addStretch()
         header.addLayout(moving)
@@ -479,6 +484,16 @@ class Window(QWidget):
 
     def manage_protons(self):
         ProtonManager(self).exec()
+        self.fill()
+
+    def batch_attach_eulas(self):
+        attached, skipped = core.batch_attach_eulas(self.games.values(), self.state)
+        core.save(self.state)
+        text = f"Attached {len(attached)} game's own EULA/license file." if len(attached) == 1 \
+            else f"Attached {len(attached)} games' own EULA/license files."
+        if skipped:
+            text += f"\n\nCouldn't find one for {len(skipped)}: {', '.join(skipped)}"
+        QMessageBox.information(self, "Malditorium", text)
         self.fill()
 
     def get_proton(self):

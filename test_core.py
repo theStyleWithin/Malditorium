@@ -462,3 +462,21 @@ try:
     print("gamepad device detection ok")
 except ImportError:
     print("gamepad device detection skipped (evdev not installed; controller support degrades to off)")
+
+batch_a_dir = tmp / "BatchGameA"
+(batch_a_dir / "_CommonRedist").mkdir(parents=True)
+(batch_a_dir / "BatchGameA.exe").write_bytes(b"fake")
+(batch_a_dir / "_CommonRedist" / "EULA.txt").write_text("End user license agreement for batch Game A." * 20)
+batch_a = {"appid": "801", "name": "Batch Game A", "store": "Steam", "dir": str(batch_a_dir)}
+batch_b_dir = tmp / "BatchGameB"
+batch_b_dir.mkdir()
+(batch_b_dir / "BatchGameB.exe").write_bytes(b"fake")
+batch_b = {"appid": "802", "name": "Batch Game B", "store": "Steam", "dir": str(batch_b_dir)}
+found_a = core.find_local_eula(batch_a)
+assert found_a is not None and found_a.name == "EULA.txt", found_a
+assert core.find_local_eula(batch_b) is None
+batch_state = {}
+attached, skipped = core.batch_attach_eulas([batch_a, batch_b], batch_state)
+assert attached == ["Batch Game A"] and skipped == ["Batch Game B"], (attached, skipped)
+assert list(core.record_dir(batch_a).glob("*.xz"))
+print("batch eula attach ok")

@@ -403,6 +403,48 @@ def eula_search_url(name):
     return "https://duckduckgo.com/html/?q=" + urllib.parse.quote(f"{name} end user license agreement EULA")
 
 
+EULA_NAME = re.compile(r"(?i)\b(eula|licen[sc]e|agreement)\b")
+EULA_EXT = {".txt", ".rtf", ".htm", ".html", ".pdf", ".doc", ".docx"}
+
+
+def find_local_eula(game):
+    """A EULA or license file already bundled with this game's own install, if there is one.
+    Many Windows games ship their own, right in the game folder or one folder deeper (often a
+    Redist/_CommonRedist/Legal folder). Only looks two folders deep, so even a huge game checks
+    fast. Entirely local; no request anywhere."""
+    base = Path(game.get("play_from") or game["dir"])
+    if not base.is_dir():
+        return None
+    candidates = []
+    for folder in [base] + [d for d in base.iterdir() if d.is_dir()]:
+        try:
+            entries = folder.iterdir()
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.is_file() and entry.suffix.lower() in EULA_EXT and EULA_NAME.search(entry.stem):
+                candidates.append(entry)
+    if not candidates:
+        return None
+    candidates.sort(key=lambda p: (len(p.parts), p.stat().st_size))
+    return candidates[0]
+
+
+def batch_attach_eulas(games, state):
+    """Attaches each game's own local EULA/license file, for every game it can find one for.
+    A game it can't find one for is simply skipped, not treated as an error."""
+    attached, skipped = [], []
+    for game in games:
+        found = find_local_eula(game)
+        if not found:
+            skipped.append(game["name"])
+            continue
+        attach(game, found)
+        write_record(game, state.setdefault(game["appid"], {}))
+        attached.append(game["name"])
+    return attached, skipped
+
+
 def plain(markup):
     markup = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", markup)
     return " ".join(html.unescape(re.sub(r"(?s)<[^>]+>", " ", markup)).split())
