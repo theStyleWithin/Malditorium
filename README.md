@@ -93,6 +93,30 @@ A game you own but haven't installed, selected from All purchases: you can still
 
 ![Uninstalled purchase](docs/screenshots/uninstalled-purchase.png)
 
+The cover grid, resized to Large:
+
+![Cover sizes](docs/screenshots/cover-sizes.png)
+
+Changing a game's cover — point at a PNG you already have, or fetch one from SteamGridDB:
+
+![Custom cover menu](docs/screenshots/custom-cover-menu.png)
+
+DLC notes, hand-tested with Steam closed:
+
+![DLC notes](docs/screenshots/dlc-notes.png)
+
+Mod notes, same idea as DLC — here a Steam Workshop item offering "Set aside…":
+
+![Mod notes](docs/screenshots/mod-notes.png)
+
+Redirecting a game's save folder straight into Malditorium's own keeping:
+
+![Save folder menu](docs/screenshots/save-folder-menu.png)
+
+The detail panel on a small or scaled-up screen (a Steam Deck, here forced even shorter) — scrolls instead of cramming or overlapping:
+
+![Handheld-friendly scrolling](docs/screenshots/handheld-scroll.png)
+
 ## Why this exists
 
 Read [SPIRIT_OF_MALDITORIUM.md](SPIRIT_OF_MALDITORIUM.md) for the actual philosophy behind this project.
