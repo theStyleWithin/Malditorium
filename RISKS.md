@@ -16,6 +16,12 @@ Malditorium does not log in to Steam or GOG. It never has a password field for e
 
 Because of that, there is nothing for Steam or GOG to see. A server can only react to requests it receives. If the app never contacts them, there is no unusual traffic, no login pattern, no automation signature — nothing tied to your account that a ban system could flag.
 
+## A note on internet access in general
+
+None of this means Malditorium can never use the internet for anything. Some optional, convenience-only features do — looking up a game's EULA online, for example, which just opens a search in your own browser. That's fine; it's not tied to any account and it isn't Steam or GOG.
+
+The actual rule is narrower and more important: **checking what you own, and launching a game, must never require an internet connection.** Nothing about verifying your library or starting a game depends on being online. If your internet is down, or you're banned, or a storefront's servers are gone entirely, the games this app covers still launch. A convenience feature can use the internet. The core of the app never has to.
+
 ## Why a Steam sign-in would have been higher risk
 
 An earlier version of this app did sign in to Steam, inside the app, to read your purchase page automatically. That version was removed. Here's why it mattered:
