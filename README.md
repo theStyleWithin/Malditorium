@@ -30,6 +30,7 @@ It looks at the actual game files already installed on your computer. If a real 
 - Supports more than one person using the same computer, each with their own local profile — no account or internet connection required.
 - Exports everything — purchases, local accounts, and every game's own record, including attached EULAs/receipts — to one file you can move to another device, optionally protected with a password only you know.
 - Full controller support — a connected gamepad navigates the app the same way a keyboard does.
+- Right-click any game to mark it verified without opening its panel first, or to take it off your day-to-day lists if Steam-free play just didn't work out for it — without ever touching its ownership record.
 
 ## Who is this for?
 
