@@ -64,6 +64,10 @@ Managing installed Proton versions, including setting an app-wide default and ad
 
 ![Proton versions](docs/screenshots/proton-versions.png)
 
+## Why this exists
+
+Read [SPIRIT_OF_MALDITORIUM.md](SPIRIT_OF_MALDITORIUM.md) for the actual philosophy behind this project.
+
 ## Building from source
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how to run it from source, run the tests, and build the AppImage yourself — useful if you'd rather review the code than trust the prebuilt binary.
