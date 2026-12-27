@@ -1,0 +1,90 @@
+"""The All games view: every store in one place, with search, sorting and favourites."""
+import time
+from PySide6.QtCore import Qt, QSize
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
+import core
+
+
+def duration(seconds):
+    hours, minutes = divmod(int(seconds) // 60, 60)
+    return f"{hours} h {minutes} min" if hours else f"{minutes} min"
+
+
+def when(stamp):
+    return time.strftime("%Y-%m-%d", time.localtime(stamp)) if stamp else "never"
+
+
+def arrange(games, state, search="", order="Name", favourites=False):
+    found = [g for g in games if search.casefold() in g["name"].casefold()
+             and (not favourites or state.get(g["appid"], {}).get("favourite"))]
+    found.sort(key=lambda g: g["name"].casefold())
+    key = {"Recently played": "last_played", "Most played": "seconds"}.get(order)
+    if key:
+        found.sort(key=lambda g: state.get(g["appid"], {}).get(key, 0), reverse=True)
+    return found
+
+
+def art(game):
+    pixmap = QPixmap(core.cover(game) or "")
+    if not pixmap.isNull():
+        return pixmap.scaled(120, 180, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation).copy(0, 0, 120, 180)
+    pixmap = QPixmap(120, 180)
+    pixmap.fill(QColor("#3b4252"))
+    painter = QPainter(pixmap)
+    font = QFont()
+    font.setPixelSize(15)
+    font.setBold(True)
+    painter.setFont(font)
+    painter.setPen(QColor("#eceff4"))
+    painter.drawText(pixmap.rect().adjusted(8, 8, -8, -8), Qt.AlignCenter | Qt.TextWordWrap, game["name"])
+    painter.end()
+    return pixmap
+
+
+class AllGames(QWidget):
+    def __init__(self, changed):
+        """changed() asks the main window to fill the lists again."""
+        super().__init__()
+        self.search, self.order, self.view = QLineEdit(), QComboBox(), QComboBox()
+        self.search.setPlaceholderText("Search all games")
+        self.order.addItems(["Name", "Recently played", "Most played"])
+        self.view.addItems(["Covers", "List"])
+        self.favourites = QCheckBox("Favourites only")
+        self.list = QListWidget()
+        row = QHBoxLayout()
+        row.addWidget(self.search, 1)
+        for widget in (self.order, self.view, self.favourites):
+            row.addWidget(widget)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.addLayout(row)
+        box.addWidget(self.list, 1)
+        self.search.textChanged.connect(lambda *_: changed())
+        self.order.currentIndexChanged.connect(lambda *_: changed())
+        self.view.currentIndexChanged.connect(lambda *_: changed())
+        self.favourites.toggled.connect(lambda *_: changed())
+
+    def fill(self, games, state, keep=None):
+        covers = self.view.currentText() == "Covers"
+        self.list.clear()
+        self.list.setViewMode(QListWidget.IconMode if covers else QListWidget.ListMode)
+        self.list.setMovement(QListWidget.Static)
+        self.list.setResizeMode(QListWidget.Adjust)
+        self.list.setWordWrap(True)
+        self.list.setSpacing(10 if covers else 0)
+        self.list.setIconSize(QSize(120, 180) if covers else QSize(24, 36))
+        for game in arrange(games, state, self.search.text(), self.order.currentText(), self.favourites.isChecked()):
+            record = state.get(game["appid"], {})
+            star = "★ " if record.get("favourite") else ""
+            text = star + game["name"]
+            if not covers:
+                text += f"   ({game['store']}, {duration(record.get('seconds', 0))}, last played {when(record.get('last_played'))})"
+            item = QListWidgetItem(QIcon(art(game)), text)
+            item.setData(Qt.UserRole, game["appid"])
+            item.setToolTip(f"{game['store']} game")
+            if covers:
+                item.setSizeHint(QSize(150, 230))
+            self.list.addItem(item)
+            if game["appid"] == keep:
+                self.list.setCurrentItem(item)

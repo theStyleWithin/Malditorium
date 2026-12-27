@@ -1,0 +1,391 @@
+import lzma, os, re, shutil, sys, tempfile, time
+from pathlib import Path
+tmp = Path(tempfile.mkdtemp()); os.environ["HOME"] = str(tmp); os.environ.pop("XDG_DATA_HOME", None)
+import core
+apps = tmp / ".local/share/Steam/steamapps"
+game = apps / "common/Palworld"
+(game / "Pal/Binaries/Win64").mkdir(parents=True)
+for rel in ("Palworld.exe", "Pal/Binaries/Win64/Palworld-Win64-Shipping.exe"):
+    (game / rel).write_bytes(b"MZfake")
+(apps / "appmanifest_1623730.acf").write_text('"AppState"\n{\n "appid" "1623730"\n "name" "Palworld"\n "installdir" "Palworld"\n}\n')
+(apps / "compatdata/1623730/pfx/drive_c").mkdir(parents=True)
+(apps / "compatdata/1623730/pfx/drive_c/save.sav").write_text("save")
+found = core.scan(); assert [g["name"] for g in found] == ["Palworld"], found
+g = found[0]
+exes = core.executables(g); assert exes[0].endswith("Shipping.exe"), exes
+# stand-in umu-run that records what it was given
+bin_ = tmp / "bin"; bin_.mkdir()
+(bin_ / "umu-run").write_text('#!/bin/sh\necho "$1|$WINEPREFIX|$GAMEID|$LD_LIBRARY_PATH" > "$HOME/called"\n'); (bin_ / "umu-run").chmod(0o755)
+os.environ["PATH"] = f"{bin_}:{os.environ['PATH']}"; os.environ["LD_LIBRARY_PATH"] = "/bundle"
+core.launch(g, {"exe": exes[0]}).wait()
+called = (tmp / "called").read_text().strip().split("|")
+assert called[0].endswith("Shipping.exe") and called[2] == "umu-1623730" and called[3] == "", called
+assert (Path(called[1]) / "drive_c/save.sav").read_text() == "save"
+dest = tmp / "backups"; dest.mkdir()
+made = Path(core.backup(g, dest))
+assert (made / "game/Palworld.exe").exists() and len((made / "SHA256SUMS").read_text().splitlines()) == 2
+assert "Palworld" in core.write_record(g, {"works": True, "tested": "2026-12-26"}).read_text()
+os.environ["APPIMAGE"] = "/x y/Shelf.AppImage"
+assert 'Exec="/x y/Shelf.AppImage" --play 1623730' in core.shortcut(g).read_text()
+core.save({"1623730": {"exe": exes[0], "works": True, "tested": "2026-12-26"}})
+print("core ok", tmp)
+
+page = '<script>g_sessionID="SECRET"</script>me@example.com<table><tr><td class="license_date_col">19 Jan, 2024</td><td>Palworld</td></tr><tr><td class="license_date_col">1 Jan, 2020</td><td>Old Game</td></tr></table>'
+mail = b'From: "Steam Store" <noreply@steampowered.com>\nDate: Fri, 19 Jan 2024 15:24:00 -0800\nContent-Type: text/html\n\n<p>Palworld Old Game card 4242</p>\n'
+shutil.rmtree(core.record_dir(g))
+dl = tmp / "Downloads"; dl.mkdir()
+(dl / "lic.html").write_text(page); (dl / "r.eml").write_bytes(mail)
+(dl / "other.html").write_text("<p>Palworld</p>")
+(dl / "fake.eml").write_bytes(mail.replace(b"steampowered.com", b"example.com"))
+state = {}
+for _ in range(2):
+    count, matched = core.scan_receipts([g], state, dl)
+    assert count == 2 and matched == {"1623730"}, (count, matched)
+assert core.purchases() == [("2024-01-19 15:24 -0800", "Palworld"), ("2020-01-01", "Old Game")], core.purchases()
+text = lzma.decompress(core.LEDGER.read_bytes()).decode()
+assert not any(x in text for x in ("SECRET", "example.com", "4242")), text
+kept = [f.name for f in core.DATA.rglob("*") if f.suffix in (".eml", ".html")]
+assert not kept, kept
+print("ledger ok, bytes:", core.LEDGER.stat().st_size)
+
+# not installed when scanned, matched once it is
+core.LEDGER.unlink(); state = {}
+core.scan_receipts([], state, dl)
+_, matched = core.scan_receipts([g], state)
+assert matched == {"1623730"} and state["1623730"]["bought"].startswith("2024-01-19")
+
+# copies left by an earlier build are read, then removed; a EULA stays
+core.LEDGER.unlink()
+(core.record_dir(g) / "lic.html").write_text(page); (core.record_dir(g) / "eula.html").write_text("terms")
+core.scan_receipts([g], {})
+assert not (core.record_dir(g) / "lic.html").exists() and (core.record_dir(g) / "eula.html").exists()
+assert len(core.purchases()) == 2
+print("cleanup ok")
+(tmp / ".local/share/Steam/config").mkdir(exist_ok=True)
+(tmp / ".local/share/Steam/config/loginusers.vdf").write_text('"users" { "765" { "AccountName" "secretlogin" "PersonaName" "gamehopper" "MostRecent" "1" } }')
+made = core.write_record(g, {"bought": "2024-01-19"}).read_text()
+assert "bought=true (gamehopper)" in made and "secretlogin" not in made, made
+print("name ok")
+assert not core.verified()
+core.mark_verified()
+assert core.verified() and (core.DATA / "verified").read_text() == "verified user=true\n"
+assert "verified user=true" in core.write_record(g, {"bought": "2024-01-19"}).read_text()
+assert core.DATA.stat().st_mode & 0o777 == 0o700
+(dl / "lic.html").write_text(page)
+try:
+    core.attach(g, dl / "lic.html"); raise AssertionError("attached")
+except RuntimeError:
+    pass
+assert dl / "lic.html" in core.proof_files(dl) and dl / "other.html" not in core.proof_files(dl)
+
+os.environ.update(QT_QPA_PLATFORM="offscreen")
+from PySide6.QtCore import QUrl
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+
+# No Steam sign-in anywhere in the app: verification comes only from a real installed .exe.
+assert "steam_window" not in sys.modules
+assert not any(p.name == "steam_window.py" for p in Path(".").glob("*.py"))
+real = tmp / "realgame"; (real / "Sub").mkdir(parents=True)
+(real / "Sub/tiny.exe").write_bytes(b"MZ")  # too small to count
+(real / "Sub/game.exe").write_bytes(b"MZ" + b"\\0" * 2000)
+fake_only = [{"appid": "1", "name": "Fake", "store": "Steam", "dir": str(tmp / "nothere")}]
+real_one = [{"appid": "2", "name": "Real", "store": "Steam", "dir": str(real)}]
+_data, _state, _ledger = core.DATA, core.STATE, core.LEDGER
+core.DATA = tmp / "verify"; core.STATE = core.DATA / "state.json"; core.LEDGER = core.DATA / "purchases.json.xz"
+assert not core.verify_from_library(fake_only) and not core.verified()
+assert core.verify_from_library(real_one) and core.verified()
+core.DATA, core.STATE, core.LEDGER = _data, _state, _ledger
+print("no sign-in, library-verified ok")
+
+import json, profile_window as pw
+from PySide6.QtGui import QImage, QColor
+core.private()
+(core.DATA / "profile.json").write_text(json.dumps({"name": "first", "since": "2026-12-26"}))
+(core.DATA / "profile.png").write_bytes(b"x")
+store = pw.load()
+first = store["accounts"][0]
+assert first["name"] == "first" and pw.picture_path(first).exists() and not (core.DATA / "profile.json").exists()
+big = QImage(900, 600, QImage.Format_RGB32); big.fill(QColor("red")); big.save(str(tmp / "me.png"))
+editor = pw.Editor(None)
+name = "x_🎮 <b>&  " * 500
+editor.name.setText(name); editor.password.setText("hunter2"); editor.image = pw.read_picture(str(tmp / "me.png")); editor.finish()
+store = pw.load(); second = store["accounts"][1]
+assert store["current"] == second["id"] and second["name"] == name
+assert pw.check_password(second, "hunter2") and not pw.check_password(second, "no")
+assert "hunter2" not in pw.store_path().read_text()
+assert pw.owner(store, "1623730") == first["id"]
+before = core.STATE.read_text()
+pw.move(store, ["1623730"], second["id"])
+assert pw.owner(pw.load(), "1623730") == second["id"] and core.STATE.read_text() == before
+window = pw.ProfilePage({"1623730": "Palworld"}, {"1623730"}, second["id"])
+window.show(); app.processEvents(); assert window.width() < 900 and window.list.count() == 1
+window.censor.setChecked(True); app.processEvents()
+blur = lambda: [x.get("blur", False) for x in pw.load()["accounts"]]
+assert blur() == [False, True] and window.name.text() == "" and not window.name.toolTip(), blur()
+window.show_account(first["id"]); assert not window.censor.isChecked() and window.name.text() == "first" and blur() == [False, True]
+window.show_account(second["id"]); assert window.censor.isChecked()
+window.censor.setChecked(False); app.processEvents(); assert blur() == [False, False]
+old = pw.load(); old["censor"] = True; pw.save(old); assert blur() == [True, True] and "censor" not in pw.load()
+pw.remove(pw.load(), second)
+store = pw.load()
+assert len(store["accounts"]) == 1 and pw.owner(store, "1623730") == first["id"] and not pw.picture_path(second).exists()
+print("accounts ok")
+
+import malditorium as app_module
+main = app_module.Window(); main.resize(1100, 600); main.show(); app.processEvents()
+tabs = main.tabs
+tabs.profile.click(); app.processEvents()
+assert tabs.currentWidget() is main.page and tabs.profile.isChecked() and main.page.isVisible() and not main.page.isWindow()
+assert not any(b.isEnabled() for b in main.buttons)
+tabs.profile.click(); assert tabs.profile.isChecked()
+tabs.setCurrentIndex(2); app.processEvents(); assert tabs.currentWidget() is main.library and not tabs.profile.isChecked()
+tabs.profile.click(); app.processEvents(); assert tabs.currentWidget() is main.page
+tabs.setCurrentIndex(1); app.processEvents(); assert tabs.currentWidget() is main.shelf
+tabs.profile.click(); app.processEvents(); assert main.page.manage.isVisible() and main.page.manage.window() is main
+tabs.setCurrentIndex(0); app.processEvents(); assert not main.page.manage.isVisible()
+page = main.page
+tabs.profile.click(); app.processEvents()
+assert page.stack.currentWidget() is page.list
+size = page.stack.size()
+page.bio_tab.click(); app.processEvents()
+assert page.stack.currentWidget() is page.bio and page.stack.size() == size and not page.move_button.isEnabled()
+page.bio.setPlainText("anything 🎮 <b>")
+assert pw.find(pw.load(), page.account_id)["bio"] == "anything 🎮 <b>"
+other = pw.Editor(None); other.name.setText("second"); other.finish()
+mine, theirs = page.account_id, pw.load()["current"]
+page.show_account(theirs); assert page.bio.toPlainText() == ""
+page.show_account(mine); assert page.bio.toPlainText() == "anything 🎮 <b>"
+edit = pw.Editor(None, pw.find(pw.load(), mine)); edit.finish(); assert pw.find(pw.load(), mine)["bio"] == "anything 🎮 <b>"
+page.games_tab.click(); assert page.move_button.isEnabled()
+tabs.setCurrentIndex(0); app.processEvents()
+print("tab ok")
+
+import transfer, base64
+core.mark_verified()
+s = pw.load(); acct = s["accounts"][0]; pw.set_password(acct, "pw"); acct["blur"] = True; s["games"] = {"1623730": acct["id"]}; pw.save(s)
+big.save(str(pw.picture_path(acct)))
+transfer.export(tmp / "x.oyg", {"5": {"bought": "2020"}, "6": {"bought": "2021-01-01", "bought_source": "x"}})
+assert (tmp / "x.oyg").stat().st_mode & 0o777 == 0o600
+ledger = core.load_ledger()
+core.DATA = tmp / "deck"; core.STATE = core.DATA / "state.json"; core.LEDGER = core.DATA / "purchases.json.xz"
+state = {}
+added, n = transfer.bring_in(tmp / "x.oyg", state)
+assert added == len(ledger) and n == 2 and core.verified() and core.load_ledger() == ledger
+d = pw.load(); a2 = d["accounts"][0]
+assert d["current"] == a2["id"] and a2["blur"] and pw.check_password(a2, "pw") and pw.picture_path(a2).exists()
+assert state == {"5": {"bought": "2020"}} and d["games"]["1623730"] == a2["id"]
+assert transfer.bring_in(tmp / "x.oyg", state) == (0, 0)
+evil = json.loads(lzma.decompress((tmp / "x.oyg").read_bytes()))
+evil["accounts"]["accounts"][0]["id"] = "../../escape"
+for blob in (lzma.compress(json.dumps(evil).encode()), b"junk", lzma.compress(b"[1]")):
+    (tmp / "bad.oyg").write_bytes(blob)
+    try:
+        transfer.bring_in(tmp / "bad.oyg", {}); raise AssertionError("accepted")
+    except RuntimeError:
+        pass
+print("transfer ok")
+
+import bio
+from PySide6.QtCore import QMimeData, QUrl
+core.DATA = tmp / "biodata"; core.STATE = core.DATA / "state.json"; core.LEDGER = core.DATA / "purchases.json.xz"
+e = pw.Editor(None); e.name.setText("writer"); e.finish(); who = pw.load()["current"]
+page = pw.ProfilePage({}, set(), who); page.resize(800, 700); page.show(); page.bio_tab.click(); app.processEvents()
+panel = page.bio; ed = panel.editor
+assert not ed.isReadOnly()
+def drop(colour):
+    img = QImage(900, 300, QImage.Format_RGB32); img.fill(QColor(colour)); img.save(str(tmp / f"{colour}.png"))
+    m = QMimeData(); m.setUrls([QUrl.fromLocalFile(str(tmp / f"{colour}.png"))]); ed.insertFromMimeData(m)
+ed.textCursor().insertText("First paragraph."); drop("red")
+ed.textCursor().insertText("Second paragraph."); drop("blue")
+saved = pw.find(pw.load(), who)
+assert saved["bio"] == "First paragraph.\n\ufffc\nSecond paragraph.\n\ufffc\n", repr(saved["bio"])
+assert len(set(saved["bio_images"])) == 2
+panel.done.click(); assert ed.isReadOnly() and panel.edit.isVisible() and not panel.done.isVisible()
+again = pw.ProfilePage({}, set(), who)
+assert again.bio.editor.parts() == (saved["bio"], saved["bio_images"]) and again.bio.editor.isReadOnly()
+transfer.export(tmp / "bio.oyg", {})
+panel.edit.click(); ed.selectAll(); copied = ed.createMimeDataFromSelection(); ed.textCursor().removeSelectedText()
+ed.insertFromMimeData(copied); assert ed.parts() == (saved["bio"], saved["bio_images"]), ed.parts()
+core.DATA = tmp / "biodeck"; core.STATE = core.DATA / "state.json"; core.LEDGER = core.DATA / "purchases.json.xz"
+transfer.bring_in(tmp / "bio.oyg", {})
+assert sorted(f.name for f in bio.folder(who).iterdir()) == sorted(saved["bio_images"])
+pw.remove(pw.load(), pw.find(pw.load(), who)); assert not bio.folder(who).exists()
+print("bio ok")
+
+import theme
+core.DATA = tmp / "themedata"; core.STATE = core.DATA / "state.json"; core.LEDGER = core.DATA / "purchases.json.xz"
+e = pw.Editor(None); e.name.setText("moody"); e.finish(); who = pw.load()["current"]
+page = pw.ProfilePage({}, set(), who)
+page.status.setPlainText("x" * 500)
+assert len(page.status.toPlainText()) == 300 and pw.find(pw.load(), who)["status"] == "x" * 300 and page.count.text() == "300/300"
+assert pw.ProfilePage({}, set(), who).status.toPlainText() == "x" * 300
+page.status.setPlainText(""); assert pw.find(pw.load(), who)["status"] == ""
+before = app.palette().window().color().name()
+for colour in ["#000000", "#ffffff", "#808080", *theme.PRESETS.values(), *theme.FIXED.values()]:
+    pal = theme.palette(colour)
+    a, b = theme.luminance(pal.window().color()), theme.luminance(pal.windowText().color())
+    assert (max(a, b) + .05) / (min(a, b) + .05) > 3.9, colour
+theme.save({"mode": "custom", "colour": "#2a1730"}); theme.apply(app)
+assert app.palette().window().color().name() == "#2a1730"
+theme.apply(app, {"mode": "system"}); assert app.palette().window().color().name() == before
+(core.DATA / "theme.json").write_text("junk"); assert theme.load() == {"mode": "system"}
+print("status and theme ok")
+
+def fake_exe(path, section):
+    head = bytearray(64); head[:2] = b"MZ"; head[60:64] = (64).to_bytes(4, "little")
+    pe = b"PE\0\0" + b"\0\0" + (1).to_bytes(2, "little") + bytes(12) + (0).to_bytes(2, "little") + bytes(2)
+    path.write_bytes(bytes(head) + pe + section.ljust(8, b"\0") + bytes(32))
+d = tmp / "need"; (d / "Engine").mkdir(parents=True)
+fake_exe(d / "a.exe", b".text"); assert core.steam_need(d, "a.exe") == "low"
+(d / "Engine/steam_api64.dll").write_bytes(b"x"); assert core.steam_need(d, "a.exe") == "some"
+fake_exe(d / "b.exe", b".bind"); assert core.steam_need(d, "b.exe") == "high"
+(d / "junk.exe").write_bytes(b"MZ"); assert not core.wrapped(d / "junk.exe")
+print("steam need ok")
+
+core.DATA = tmp / "gogdata"; core.STATE = core.DATA / "state.json"; core.LEDGER = core.DATA / "purchases.json.xz"
+a = tmp / "Games/Heroic/Stardew"; a.mkdir(parents=True); (a / "Stardew.exe").write_bytes(b"MZ"); (a / "zz.exe").write_bytes(b"MZ")
+(a / "goggame-1453375253.info").write_text('{"gameId":"1453375253","rootGameId":"1453375253","name":"Palworld","playTasks":[{"isPrimary":true,"path":"zz.exe"}]}')
+b = tmp / "elsewhere/Native"; b.mkdir(parents=True); (b / "gameinfo").write_text("Native Game\n1.0\n"); (b / "start.sh").write_text("#!/bin/sh\n")
+core.add_folder(tmp / "elsewhere")
+found = {x["name"]: x for x in core.scan() if x["store"] == "GOG"}
+assert set(found) == {"Palworld", "Native Game"}, found
+gg = found["Palworld"]
+assert gg["appid"] == "gog-1453375253" and core.executables(gg)[0] == "zz.exe"
+core.save_ledger({core.words("Palworld"): ["Palworld", "2024-01-19", "licenses"]})
+state = {}; core.scan_receipts(core.scan(), state); assert "gog-1453375253" not in state, state
+rec = core.write_record(gg, {}).read_text(); assert "GOG game ID:** 1453375253" in rec and "Steam Subscriber" not in rec
+args, env, _ = core.command(gg, {"exe": "zz.exe"}); assert env["STORE"] == "gog" and args[-1].endswith("zz.exe")
+win = app_module.Window(); win.show(); win.tabs.setCurrentIndex(3)
+assert [win.tabs.bar.tabText(i) for i in range(5)] == ["All games", "My shelf", "Steam library", "GOG library", "All purchases"]
+assert win.gog_library.count() == 2 and not any(win.library.item(i).text().startswith("Native") for i in range(win.library.count()))
+win.gog_library.setCurrentRow(0)
+assert win.game()["store"] == "GOG" and "GOG game" in win.status.text()
+print("gog ok")
+
+import launcher
+core.DATA = tmp / "launch"; core.STATE = core.DATA / "state.json"; core.LEDGER = core.DATA / "purchases.json.xz"
+games = [{"appid": "1", "name": "beta", "store": "Steam"}, {"appid": "2", "name": "Alpha", "store": "GOG"}]
+st = {"1": {"seconds": 4000, "last_played": 5, "favourite": True}, "2": {"last_played": 9}}
+names = lambda **k: [g["name"] for g in launcher.arrange(games, st, **k)]
+assert names() == ["Alpha", "beta"] and names(order="Most played") == ["beta", "Alpha"]
+assert names(order="Recently played") == ["Alpha", "beta"] and names(favourites=True) == ["beta"] and names(search="LPH") == ["Alpha"]
+assert launcher.duration(4000) == "1 h 6 min"
+pt = tmp / ".local/share/Steam/steamapps/common/Proton 9.0"; pt.mkdir(parents=True)
+(pt / "proton").write_text("#!/bin/sh\n"); newer = pt.parent / "Proton 10.0"; newer.mkdir(); (newer / "proton").write_text("#!/bin/sh\n")
+assert list(core.protons()) == ["Proton 10.0", "Proton 9.0"], core.protons()
+args, env, _ = core.command(gg, {"exe": "zz.exe", "runner": "Proton 9.0", "args": '-a "b c"'})
+assert env["PROTONPATH"].endswith("Proton 9.0") and args[-2:] == ["-a", "b c"]
+os.environ["PATH"] = "/usr/bin:/bin"; core.HOME = tmp / "nobody-home-umu"; core.STEAM_ROOTS = [str(tmp / ".local/share/Steam")]
+args, env, _ = core.command(gg, {"exe": "zz.exe"})
+assert args[0].endswith("Proton 10.0/proton") and args[1] == "run" and "WINEPREFIX" not in env
+assert (Path(env["STEAM_COMPAT_DATA_PATH"]) / "pfx").is_symlink()
+win = app_module.Window(); win.games = {"9": {"appid": "9", "name": "Clocked", "store": "Steam", "dir": str(tmp), "root": "", "prefix": ""}}
+class Done:
+    def poll(self): return 0
+win.running["9"] = [Done(), __import__("time").monotonic() - 125]; win.tick()
+assert win.state["9"]["seconds"] >= 125 and not win.running
+print("launcher ok")
+
+import getproton, hashlib, io, tarfile
+rel = [{"tag_name": "GE-Proton11-20", "assets": [{"name": n, "browser_download_url": "https://x/" + n, "size": 5} for n in
+        ("GE-Proton11-20-aarch64.tar.gz", "GE-Proton11-20-aarch64.sha512sum", "GE-Proton11-20-x86_64.tar.gz", "GE-Proton11-20-x86_64.sha512sum")]}]
+assert [r["file"] for r in getproton.pick(rel)] == ["GE-Proton11-20-x86_64.tar.gz"]
+core.DATA = tmp / "own"; core.STATE = core.DATA / "state.json"; core.LEDGER = core.DATA / "purchases.json.xz"
+def tarball(name):
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as tar:
+        info = tarfile.TarInfo(name); info.size = 3; info.mode = 0o755; tar.addfile(info, io.BytesIO(b"abc"))
+    return data.getvalue()
+def serve(blob, sha):
+    getproton.fetch = lambda url: io.BytesIO(f"{sha}  f".encode() if url == "sum" else blob)
+good = tarball("GE-Proton9-9/proton")
+for blob, sha in ((good, "0" * 128), (tarball("../escape"), hashlib.sha512(tarball("../escape")).hexdigest())):
+    serve(blob, sha)
+    try:
+        getproton.install({"tag": "t", "size": 1, "url": "u", "checksum": "sum"}); raise AssertionError("accepted")
+    except (RuntimeError, tarfile.TarError):
+        pass
+blob = good; serve(blob, hashlib.sha512(blob).hexdigest())
+assert getproton.install({"tag": "t", "size": 1, "url": "u", "checksum": "sum"}) == "GE-Proton9-9"
+assert [p.name for p in (core.DATA / "protons").iterdir()] == ["GE-Proton9-9"]
+args, _, _ = core.command(gg, {"exe": "zz.exe"}); assert args[0] == str(core.DATA / "protons/GE-Proton9-9/proton"), args
+print("get proton ok")
+
+# A Proton build found elsewhere on disk (not downloaded by this app) can be adopted into its own
+# folder, and an app-wide default, once set, wins over "the newest one of our own" in Automatic.
+fake_tool = apps.parent / "compatibilitytools.d" / "FakeProton-1"
+fake_tool.mkdir(parents=True)
+(fake_tool / "proton").write_text("#!/bin/sh\n")
+assert "FakeProton-1" in core.protons()
+assert core.default_runner() == "auto"
+adopted = core.adopt_proton("FakeProton-1")
+assert adopted == core.DATA / "protons/FakeProton-1" and adopted.is_dir()
+assert core.adopt_proton("FakeProton-1") == adopted  # already ours: no error, no re-copy
+try:
+    core.adopt_proton("NoSuchProton"); raise AssertionError("accepted a Proton that isn't installed")
+except RuntimeError:
+    pass
+core.set_default_runner("FakeProton-1")
+assert core.default_runner() == "FakeProton-1"
+args, _, _ = core.command(gg, {"exe": "zz.exe"})
+assert args[0] == str(core.DATA / "protons/FakeProton-1/proton"), args  # the default wins over GE-Proton9-9
+core.set_default_runner("auto")
+args, _, _ = core.command(gg, {"exe": "zz.exe"})
+assert "GE-Proton9-9" in args[0] or "FakeProton-1" in args[0]  # back to "newest of our own"
+assert core.bundled_umu() is None  # not frozen: no bundled copy claimed
+print("default proton and adopt ok")
+
+import screenshot_import as shot
+from PySide6.QtGui import QPainter as QP, QFont as QF, QColor as QC, QImage as QI
+assert not shot.find_dates("no date here")
+assert shot.find_dates("19 Jan, 2024") == ["2024-01-19"]
+assert shot.find_dates("Jan 19, 2024") == ["2024-01-19"]
+assert shot.find_dates("2024-01-19") == ["2024-01-19"]
+assert not shot.find_dates("3000-01-01")  # future dates are rejected
+games = [{"appid": "1623730", "name": "Palworld", "store": "Steam"}, {"appid": "2", "name": "Stardew Valley", "store": "GOG"}]
+lines = ["My Library", "Palworld", "Purchased 19 Jan, 2024", "", "Stardew Valley", "2023-05-01"]
+found = shot.find_matches(lines, games)
+assert {(f["date"], f["appid"]) for f in found} == {("2024-01-19", "1623730"), ("2023-05-01", "2")}, found
+
+if shot.available():
+    img = QI(700, 90, QI.Format_RGB32); img.fill(QC("white"))
+    p = QP(img); f = QF(); f.setPixelSize(28); p.setFont(f); p.setPen(QC("black"))
+    p.drawText(20, 35, "Palworld"); p.drawText(20, 75, "Purchased 19 Jan, 2024"); p.end()
+    text = shot.read_text(img)
+    found = shot.find_matches(text, games)
+    assert any(f["date"] == "2024-01-19" and f["appid"] == "1623730" for f in found), (text, found)
+    print("screenshot ocr ok")
+else:
+    print("screenshot ocr skipped: tesseract not installed")
+
+assert not shot.looks_like_steam(["random text", "nothing special here"])
+assert shot.looks_like_steam(["My Account", "License Date", "Product Name", "Palworld"])
+assert shot.is_dlc_line("Palworld - Sakurajima DLC") and not shot.is_dlc_line("Palworld")
+found2 = shot.find_matches(["Palworld - Cool DLC", "19 Jan, 2024"], games)
+assert found2[0]["dlc"] and found2[0]["appid"] == "1623730"
+path = shot.save_picture(QI(50, 50, QI.Format_RGB32))
+assert path.is_file() and path.parent == core.DATA / "screenshots"
+print("steam check, dlc, save ok")
+
+assert shot.detect_store(["random text", "nothing special here"]) is None
+assert shot.detect_store(["My Account", "License Date", "Product Name"]) == "Steam"
+assert shot.detect_store(["GOG.COM", "Order history", "Order ID 123"]) == "GOG"
+gog_lines = ["Order history", "Order ID: 1", "Stardew Valley", "2023-05-01",
+             "Order ID: 2", "Palworld", "19 Jan, 2024"]  # Palworld is a Steam game: must not match here
+found3 = shot.find_matches(gog_lines, games, "GOG")
+assert {(f["date"], f["appid"]) for f in found3} == {("2023-05-01", "2"), ("2024-01-19", None)}, found3
+print("gog screenshot detection ok")
+
+fake_bundle = tmp / "fakebuild"
+(fake_bundle / "usr/bin").mkdir(parents=True)
+(fake_bundle / "usr/tesseract/bin").mkdir(parents=True)
+(fake_bundle / "usr/tesseract/bin/tesseract").write_text("fake")
+sys.frozen = True
+old_exe = sys.executable
+sys.executable = str(fake_bundle / "usr/bin/malditorium")
+assert shot.bundled_tesseract() == fake_bundle / "usr/tesseract"
+del sys.frozen
+sys.executable = old_exe
+assert shot.bundled_tesseract() is None  # not frozen: no bundled copy claimed
+print("bundled tesseract path ok")

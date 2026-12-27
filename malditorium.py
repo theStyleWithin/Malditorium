@@ -1,0 +1,824 @@
+import os, sys, time
+from pathlib import Path
+from PySide6.QtCore import Qt, QSize, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QIcon, QPixmap, QColor
+from PySide6.QtWidgets import (QApplication, QComboBox, QDateEdit, QDialog, QFileDialog, QHBoxLayout, QInputDialog,
+    QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QStackedWidget, QTabBar, QVBoxLayout,
+    QWidget)
+import core
+import getproton
+import screenshot_import
+import launcher
+import profile_window
+import theme
+import transfer
+
+
+class Backup(QThread):
+    progress = Signal(str)
+    done = Signal(str, str)
+
+    def __init__(self, game, destination):
+        super().__init__()
+        self.game, self.destination = game, destination
+
+    def run(self):
+        try:
+            self.done.emit(core.backup(self.game, self.destination, self.progress.emit), "")
+        except Exception as error:
+            self.done.emit("", str(error))
+
+
+class Pages(QWidget):
+    """Tabs, with the profile buttons in the same row. The last page has no tab of its own."""
+    currentChanged = Signal(int)
+
+    def __init__(self):
+        super().__init__()
+        self.bar, self.stack = QTabBar(), QStackedWidget()
+        self.bar.setExpanding(False)
+        self.profile, self.switch = QPushButton(), QPushButton("Switch")
+        self.profile.setCheckable(True)
+        row = QHBoxLayout()
+        row.addWidget(self.bar)
+        row.addStretch(3)
+        row.addWidget(self.profile)
+        row.addWidget(self.switch)
+        row.addStretch(7)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.addLayout(row)
+        box.addWidget(self.stack)
+        self.bar.currentChanged.connect(self.show_index)
+
+    def addTab(self, page, title=None):
+        self.stack.addWidget(page)
+        index = self.bar.addTab(title or "")
+        if not title:
+            self.bar.setTabVisible(index, False)
+
+    def show_index(self, index):
+        self.stack.setCurrentIndex(index)
+        self.profile.setChecked(not self.bar.isTabVisible(index))
+        self.currentChanged.emit(index)
+
+    def setCurrentIndex(self, index):
+        self.bar.setCurrentIndex(index)
+
+    def setCurrentWidget(self, page):
+        self.bar.setCurrentIndex(self.stack.indexOf(page))
+
+    def currentWidget(self):
+        return self.stack.currentWidget()
+
+
+class Job(QThread):
+    """Run network or download work off the screen's thread."""
+    progress = Signal(str)
+    done = Signal(object, str)
+
+    def __init__(self, work):
+        super().__init__()
+        self.work = work
+
+    def run(self):
+        try:
+            self.done.emit(self.work(self.progress.emit), "")
+        except Exception as error:
+            self.done.emit(None, str(error))
+
+
+class Window(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Malditorium")
+        self.resize(980, 640)
+        self.state, self.worker, self.needs = core.load(), None, {}
+        self.games = {g["appid"]: g for g in core.scan()}
+
+        self.tabs = Pages()
+        self.shelf, self.library = QListWidget(), QListWidget()
+        self.running = {}
+        self.every = launcher.AllGames(lambda: self.fill())
+        self.tabs.addTab(self.every, "All games")
+        self.shelf.setViewMode(QListWidget.IconMode)
+        self.shelf.setResizeMode(QListWidget.Adjust)
+        self.shelf.setIconSize(QSize(120, 180))
+        self.shelf.setWordWrap(True)
+        self.shelf.setSpacing(10)
+        self.tabs.addTab(self.shelf, "My shelf")
+        self.tabs.addTab(self.library, "Steam library")
+        self.gog_library = QListWidget()
+        self.gog_page = QWidget()
+        inside = QVBoxLayout(self.gog_page)
+        inside.setContentsMargins(0, 0, 0, 0)
+        inside.addWidget(self.gog_library)
+        add = QPushButton("Add GOG folder…")
+        add.clicked.connect(lambda *_: self.add_folder())
+        inside.addWidget(add, 0, Qt.AlignRight)
+        self.tabs.addTab(self.gog_page, "GOG library")
+        self.bought_list = QListWidget()
+        self.tabs.addTab(self.bought_list, "All purchases")
+        self.page = profile_window.ProfilePage()
+        self.tabs.addTab(self.page)
+        self.page.changed.connect(lambda: self.style_account())
+        self.page.closed.connect(lambda: self.tabs.setCurrentIndex(0))
+        self.tabs.profile.clicked.connect(lambda *_: self.open_account(profile_window.enter))
+        self.tabs.switch.clicked.connect(lambda *_: self.open_account(profile_window.switch))
+        for widget in (self.every.list, self.shelf, self.library, self.gog_library):
+            widget.currentItemChanged.connect(lambda *_: self.show_game())
+        self.tabs.currentChanged.connect(lambda *_: self.show_game())
+
+        self.clock = QTimer(self)
+        self.clock.timeout.connect(self.tick)
+        self.clock.start(3000)
+
+        side = QWidget()
+        side.setFixedWidth(360)
+        box = QVBoxLayout(side)
+        self.title = QLabel()
+        self.title.setWordWrap(True)
+        heading = self.title.font()
+        heading.setPixelSize(18)
+        heading.setBold(True)
+        self.title.setFont(heading)
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        self.exe = QComboBox()
+        self.exe.activated.connect(lambda *_: self.pick_exe())
+        self.bought = QLineEdit()
+        self.bought.setPlaceholderText("Date bought, e.g. 2024-01-19")
+        self.bought.editingFinished.connect(self.set_bought)
+        box.addWidget(self.title)
+        box.addWidget(self.status)
+        box.addWidget(QLabel("Program to launch"))
+        box.addWidget(self.exe)
+        self.buttons = []
+        for text, action in (("▶  Play", self.play), ("It ran without Steam", lambda: self.mark(True)),
+                             ("It did not", lambda: self.mark(False)), ("Make desktop shortcut", self.shortcut),
+                             ("Back up game…", self.back_up)):
+            self.add_button(box, text, action)
+        self.launching = QWidget()
+        extra = QVBoxLayout(self.launching)
+        extra.setContentsMargins(0, 0, 0, 0)
+        self.played = QLabel()
+        self.runner = QComboBox()
+        self.runner.activated.connect(lambda *_: self.set_option("runner", self.runner.currentData()))
+        self.options = QLineEdit()
+        self.options.setPlaceholderText("Launch options, e.g. -windowed")
+        self.options.editingFinished.connect(lambda: self.set_option("args", self.options.text()))
+        extra.addWidget(self.played)
+        self.add_button(extra, "★ Favourite", self.favourite)
+        extra.addWidget(QLabel("Runs with"))
+        extra.addWidget(self.runner)
+        self.add_button(extra, "Get Proton (GE)…", self.get_proton)
+        extra.addWidget(self.options)
+        box.addWidget(self.launching)
+        box.addSpacing(12)
+        box.addWidget(QLabel("Ownership record"))
+        box.addWidget(self.bought)
+        self.add_button(box, "Get purchase date…", self.proof)
+        self.add_button(box, "Import a screenshot…", self.import_screenshot)
+        self.add_button(box, "Attach EULA or terms…", self.attach)
+        self.add_button(box, "Open record", self.open_record)
+        box.addStretch(3)
+        box.addWidget(self.page.manage)
+        box.addStretch(1)
+        self.page.manage.hide()
+        self.tabs.currentChanged.connect(
+            lambda *_: self.page.manage.setVisible(self.tabs.currentWidget() is self.page))
+        self.tabs.currentChanged.connect(
+            lambda *_: self.launching.setVisible(self.tabs.currentWidget() is not self.page))
+
+        left = QVBoxLayout()
+        scan = QPushButton("Scan receipts")
+        scan.setToolTip("Scan my Steam receipts (all games)")
+        scan.clicked.connect(lambda *_: self.scan_receipts())
+        scan.setFixedWidth(130)
+        self.verified = QLabel()
+        refresh = QPushButton("Update purchases")
+        refresh.setToolTip("Re-check your installed Steam library for a verified game")
+        refresh.clicked.connect(lambda *_: self.refresh_from_steam())
+        refresh.setFixedWidth(130)
+        corner = QVBoxLayout()
+        corner.addWidget(scan, 0, Qt.AlignLeft)
+        corner.addWidget(self.verified)
+        corner.addWidget(refresh, 0, Qt.AlignLeft)
+        header = QHBoxLayout()
+        header.addLayout(corner)
+        moving = QVBoxLayout()
+        for text, tip, action in (("Export…", "Save purchases and accounts to one file", self.export_data),
+                                  ("Import…", "Load a file exported on another device", self.import_data)):
+            button = QPushButton(text)
+            button.setToolTip(tip)
+            button.setFixedWidth(90)
+            button.clicked.connect(lambda _=False, run=action: run())
+            moving.addWidget(button)
+        appearance = QPushButton("Appearance")
+        appearance.setFixedWidth(90)
+        appearance.setMenu(theme.menu(self, QApplication.instance(), self.redraw))
+        moving.addWidget(appearance)
+        protons_button = QPushButton("Proton versions…")
+        protons_button.setFixedWidth(120)
+        protons_button.clicked.connect(lambda *_: self.manage_protons())
+        moving.addWidget(protons_button)
+        moving.addStretch()
+        corner.addStretch()
+        header.addLayout(moving)
+        header.addStretch()
+        left.addLayout(header)
+        left.addWidget(self.tabs, 1)
+
+        layout = QHBoxLayout(self)
+        layout.addLayout(left)
+        layout.addWidget(side)
+        # Games installed since last time pick up their kept receipts here.
+        core.scan_receipts(self.games.values(), self.state)
+        core.save(self.state)
+        self.fill()
+        self.style_account()
+
+    def add_button(self, box, text, action):
+        button = QPushButton(text)
+        button.clicked.connect(lambda *_: self.guard(action))
+        box.addWidget(button)
+        self.buttons.append(button)
+
+    def guard(self, action):
+        if not self.game():
+            return
+        try:
+            action()
+        except Exception as error:
+            QMessageBox.warning(self, "Malditorium", str(error))
+
+    def fill(self):
+        keep = self.game()
+        self.shelf.clear()
+        self.library.clear()
+        self.gog_library.clear()
+        self.every.fill(self.games.values(), self.state, keep and keep["appid"])
+        self.verified.setText("✓ verified user=true" if core.verified() else "Not verified yet: install any Steam game, then press Update purchases")
+        self.bought_list.clear()
+        installed = {core.words(g["name"]) for g in self.games.values()}
+        for date, name in core.purchases():
+            here = "   (installed)" if core.words(name) in installed else ""
+            self.bought_list.addItem(f"{date}   {name}{here}")
+        for appid, game in self.games.items():
+            record = self.state.get(appid, {})
+            mark = "" if not record.get("tested") else ("  ✓" if record.get("works") else "  ✗ needs Steam")
+            if game["store"] == "GOG":
+                mark = mark.replace("needs Steam", "did not run")
+            elif not mark:
+                mark = "   —   Steam need: " + core.NEEDS[self.need(game)].split(":")[0].lower()
+            lists = [(self.gog_library if game["store"] == "GOG" else self.library, game["name"] + mark)]
+            if record.get("works"):
+                lists.append((self.shelf, game["name"]))
+            for widget, text in lists:
+                item = QListWidgetItem(text)
+                item.setData(Qt.UserRole, appid)
+                if widget is self.shelf:
+                    pixmap = QPixmap(core.cover(game) or "")
+                    if pixmap.isNull():
+                        pixmap = QPixmap(120, 180)
+                        pixmap.fill(QColor("#3b4252"))
+                    item.setIcon(QIcon(pixmap))
+                    item.setSizeHint(QSize(150, 230))
+                widget.addItem(item)
+                if keep and appid == keep["appid"]:
+                    widget.setCurrentItem(item)
+        self.show_game()
+
+    def need(self, game):
+        record = self.state.get(game["appid"], {})
+        folder = record.get("play_from") or game["dir"]
+        exe = record.get("exe") or next(iter(core.executables(game, record.get("play_from"))), None)
+        if (folder, exe) not in self.needs:
+            self.needs[folder, exe] = core.steam_need(folder, exe)
+        return self.needs[folder, exe]
+
+    def game(self):
+        widget = self.tabs.currentWidget() if hasattr(self, "tabs") else None
+        if widget is not None and widget is getattr(self, "every", None):
+            widget = self.every.list
+        if widget is not None and widget is getattr(self, "gog_page", None):
+            widget = self.gog_library
+        item = widget.currentItem() if widget in (self.every.list, self.shelf, self.library, self.gog_library) else None
+        return self.games.get(item.data(Qt.UserRole)) if item else None
+
+    def record(self):
+        return self.state.setdefault(self.game()["appid"], {})
+
+    def show_game(self):
+        if not hasattr(self, "buttons"):
+            return
+        game = self.game()
+        for button in self.buttons:
+            button.setEnabled(bool(game))
+        self.exe.clear()
+        self.bought.clear()
+        self.runner.clear()
+        self.options.clear()
+        self.played.clear()
+        if not game:
+            self.title.setText("Pick a game")
+            self.status.setText("" if self.games else "No installed games found.")
+            return
+        record = self.record()
+        self.title.setText(game["name"])
+        self.played.setText(f"Played {launcher.duration(record.get('seconds', 0))}  •  "
+                            f"last played {launcher.when(record.get('last_played'))}")
+        self.runner.addItem("Automatic", "auto")
+        for name in core.protons():
+            self.runner.addItem(name, name)
+        self.runner.addItem("System wine", "wine")
+        self.runner.setCurrentIndex(max(0, self.runner.findData(record.get("runner", "auto"))))
+        self.options.setText(record.get("args", ""))
+        self.exe.addItems(core.executables(game, record.get("play_from")))
+        if record.get("exe"):
+            self.exe.setCurrentText(record["exe"])
+        self.bought.setText(record.get("bought", ""))
+        gog_game = game["store"] == "GOG"
+        if not record.get("tested"):
+            text = ("GOG game. Press Play, then say what happened." if gog_game
+                    else "Not tested. Quit Steam fully, press Play, then say what happened.")
+        elif record.get("works"):
+            text = f"Ran without Steam (tested {record['tested']})."
+        else:
+            text = f"{'Did not run' if gog_game else 'Needed Steam'} (tested {record['tested']})."
+        if record.get("backup"):
+            text += "\nBacked up. Play uses the backup copy."
+        if not record.get("tested") and not gog_game:
+            text += f"\n\nEstimated Steam need. {core.NEEDS[self.need(game)]}."
+        self.status.setText(text)
+
+    def pick_exe(self):
+        record = self.record()
+        if record.get("exe") != self.exe.currentText():
+            record.update(exe=self.exe.currentText(), tested=None, works=False)
+            core.save(self.state)
+            self.fill()
+
+    def play(self):
+        if (self.game()["store"] == "Steam" and not self.record().get("works")) and core.steam_running():
+            QMessageBox.information(self, "Malditorium", "Steam is still running. Quit it fully (Steam menu → Exit), then press Play.")
+            return
+        if not self.exe.currentText():
+            raise RuntimeError("No program found in this game's folder.")
+        record = self.record()
+        record["exe"] = self.exe.currentText()
+        appid = self.game()["appid"]
+        if appid in self.running:
+            raise RuntimeError("That game is already running.")
+        record["args"] = self.options.text()
+        process = core.launch(self.game(), record)
+        self.running[appid] = [process, time.monotonic()]
+        record["last_played"] = int(time.time())
+        core.save(self.state)
+        self.status.setText("Launching. The first start can take a few minutes. When you have seen the game run "
+                            "(or Steam pop up), record the result below.")
+
+    def count_time(self, appid, now):
+        record = self.state.setdefault(appid, {})
+        record["seconds"] = record.get("seconds", 0) + round(now - self.running[appid][1])
+        self.running[appid][1] = now
+
+    def tick(self):
+        ended = [a for a, (process, _) in self.running.items() if process.poll() is not None]
+        for appid in ended:
+            self.count_time(appid, time.monotonic())
+            del self.running[appid]
+        if ended:
+            core.save(self.state)
+            self.fill()
+
+    def set_option(self, key, value):
+        if self.game():
+            self.record()[key] = value
+            core.save(self.state)
+
+    def start_job(self, work, finished, message):
+        if self.worker and self.worker.isRunning():
+            raise RuntimeError("Wait for the current download or copy to finish.")
+        self.status.setText(message)
+        self.worker = Job(work)
+        self.worker.progress.connect(self.status.setText)
+        self.worker.done.connect(finished)
+        self.worker.start()
+
+    def manage_protons(self):
+        ProtonManager(self).exec()
+        self.fill()
+
+    def get_proton(self):
+        self.start_job(lambda _: getproton.releases(), self.choose_proton, "Looking for GE-Proton releases…")
+
+    def choose_proton(self, found, error):
+        self.fill()
+        if error or not found:
+            QMessageBox.warning(self, "Malditorium", error or "No releases were found.")
+            return
+        labels = [f"{r['tag']}  ({r['size'] // 1_000_000} MB)" for r in found]
+        label, ok = QInputDialog.getItem(self, "Get Proton", "GE-Proton from GitHub, newest first:", labels, 0, False)
+        if ok:
+            release = found[labels.index(label)]
+            self.worker.wait()
+            try:
+                self.start_job(lambda progress: getproton.install(release, progress), self.got_proton, "Downloading…")
+            except Exception as problem:
+                QMessageBox.warning(self, "Malditorium", str(problem))
+
+    def got_proton(self, name, error):
+        if error:
+            QMessageBox.warning(self, "Malditorium", error)
+        else:
+            QMessageBox.information(self, "Malditorium", f"{name} is installed. Automatic now uses it.")
+        self.fill()
+
+    def favourite(self):
+        record = self.record()
+        record["favourite"] = not record.get("favourite")
+        core.save(self.state)
+        self.fill()
+
+    def mark(self, works):
+        record = self.record()
+        if not record.get("exe"):
+            raise RuntimeError("Press Play first.")
+        record.update(works=works, tested=time.strftime("%Y-%m-%d"))
+        core.save(self.state)
+        core.write_record(self.game(), record)
+        self.fill()
+
+    def shortcut(self):
+        if not self.record().get("works"):
+            raise RuntimeError("Test the game first; shortcuts are for games that ran without Steam.")
+        core.shortcut(self.game())
+        self.status.setText("Shortcut added to your app menu.")
+
+    def back_up(self):
+        if self.worker and self.worker.isRunning():
+            raise RuntimeError("A backup is already running.")
+        game, record = self.game(), self.record()
+        destination = QFileDialog.getExistingDirectory(self, "Where should the backup go?")
+        if not destination:
+            return
+        self.worker = Backup(game, destination)
+        self.worker.progress.connect(self.status.setText)
+
+        self.pending = (game, record)
+        self.worker.done.connect(self.backed_up)
+        self.worker.start()
+
+    def backed_up(self, target, error):
+        game, record = self.pending
+        if error:
+            QMessageBox.warning(self, "Malditorium", error)
+        else:
+            record.update(backup=target, play_from=str(Path(target) / "game"), tested=None, works=False)
+            core.save(self.state)
+            core.write_record(game, record)
+            QMessageBox.information(self, "Malditorium", f"Backup verified:\n{target}\n\nTest it once with Steam closed.")
+        self.fill()
+
+    def set_bought(self):
+        if self.game():
+            text = self.bought.text().strip()
+            if text == self.record().get("bought", ""):
+                return
+            self.record().update(bought=text, bought_source="")
+            core.save(self.state)
+            core.write_record(self.game(), self.record())
+
+    def proof(self):
+        if self.game()["store"] == "GOG":
+            raise RuntimeError("This button reads Steam receipts only. Type the date, or use "
+                              "Import a screenshot… with a picture of your GOG order history.")
+        file, _ = QFileDialog.getOpenFileName(self, "Steam receipt email or saved Licenses page", "",
+                                              "Saved email or page (*.eml *.html *.htm)")
+        if not file:
+            return
+        game = self.game()
+        if not core.read_proofs([Path(file)], list(self.games.values())):
+            raise RuntimeError("That is not a Steam email or a saved Licenses page.")
+        _, matched = core.scan_receipts(self.games.values(), self.state)
+        core.save(self.state)
+        self.offer_delete([Path(file)])
+        if game["appid"] not in matched:
+            raise RuntimeError(f"No purchase of {game['name']} was found in that file.")
+        self.fill()
+
+    def offer_delete(self, files):
+        if not files:
+            return
+        names = "\n".join(f.name for f in files[:10]) + ("\n…" if len(files) > 10 else "")
+        answer = QMessageBox.question(self, "Malditorium",
+            "The dates are saved. These files can still expose your account or session details:\n\n"
+            f"{names}\n\nPermanently delete them from this computer? Emails in your mailbox are not affected.",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if answer == QMessageBox.Yes:
+            for file in files:
+                file.unlink(missing_ok=True)
+
+    def add_folder(self):
+        folder = QFileDialog.getExistingDirectory(self, "Folder that holds GOG games")
+        if not folder:
+            return
+        try:
+            core.add_folder(folder)
+        except Exception as error:
+            QMessageBox.warning(self, "Malditorium", str(error))
+            return
+        self.games = {g["appid"]: g for g in core.scan()}
+        self.fill()
+
+    def export_data(self):
+        file, _ = QFileDialog.getSaveFileName(self, "Export for another device",
+            str(core.downloads() / "my-games.oyg"), "malditorium export (*.oyg)")
+        if not file:
+            return
+        try:
+            transfer.export(file, self.state)
+        except Exception as error:
+            QMessageBox.warning(self, "Malditorium", str(error))
+            return
+        QMessageBox.information(self, "Malditorium", f"Saved:\n{file}\n\n"
+            "It holds your purchase list and local accounts, and no Steam sign-in. It is not encrypted, "
+            "so keep it to yourself and delete it after importing.")
+
+    def import_data(self):
+        file, _ = QFileDialog.getOpenFileName(self, "Import from another device", str(core.downloads()),
+            "malditorium export (*.oyg)")
+        if not file:
+            return
+        try:
+            added, accounts = transfer.bring_in(file, self.state)
+            core.scan_receipts(self.games.values(), self.state)
+            core.save(self.state)
+        except Exception as error:
+            QMessageBox.warning(self, "Malditorium", str(error))
+            return
+        self.tabs.setCurrentIndex(0)
+        self.fill()
+        self.style_account()
+        QMessageBox.information(self, "Malditorium", f"Imported {added} new purchases and {accounts} new accounts.")
+
+    def redraw(self):
+        self.style_account()
+        # A styled box keeps its old colours until its style is set again.
+        bio = self.page.bio
+        bio.editor.setStyleSheet("")
+        bio.editor.setPalette(QApplication.palette())
+        bio.set_editing(not bio.editor.isReadOnly())
+        if self.page.account_id and profile_window.find(profile_window.load(), self.page.account_id):
+            self.page.refresh()
+
+    def style_account(self):
+        profile_window.style_button(self.tabs.profile)
+        self.tabs.switch.setEnabled(bool(profile_window.load()["accounts"]))
+
+    def open_account(self, ask):
+        try:
+            # Already on the tab: the big button has nothing to ask.
+            stay = ask is profile_window.enter and self.tabs.currentWidget() is self.page
+            account = self.page.account_id if stay else ask(self)
+            if account:
+                names = {a: g["name"] for a, g in self.games.items()}
+                works = {a for a in names if self.state.get(a, {}).get("works")}
+                self.page.open(names, works, account)
+                self.tabs.setCurrentWidget(self.page)
+        except Exception as error:
+            QMessageBox.warning(self, "Malditorium", str(error))
+        self.tabs.profile.setChecked(self.tabs.currentWidget() is self.page)
+        self.style_account()
+
+    def scan_receipts(self):
+        try:
+            core.verify_from_library(self.games.values())
+            _, matched = core.scan_receipts(self.games.values(), self.state, core.downloads())
+            core.save(self.state)
+            self.fill()
+            self.style_account()
+        except Exception as error:
+            QMessageBox.warning(self, "Malditorium", str(error))
+            return
+        QMessageBox.information(self, "Malditorium", f"{len(core.purchases())} purchases on record. "
+            f"Dated {len(matched)} of {len(self.games)} installed games.")
+        self.offer_delete(core.proof_files(core.downloads()))
+
+    def refresh_from_steam(self):
+        try:
+            found = core.verify_from_library(self.games.values())
+        except Exception as error:
+            QMessageBox.warning(self, "Malditorium", str(error))
+            return
+        self.style_account()
+        if found:
+            QMessageBox.information(self, "Malditorium", "A real installed Steam game was found. verified user=true.")
+        else:
+            QMessageBox.information(self, "Malditorium",
+                "No installed Steam game was found on this PC yet, so it stays unverified.")
+
+    def import_screenshot(self):
+        try:
+            if not screenshot_import.available():
+                raise RuntimeError("Needs the tesseract program. On CachyOS: sudo pacman -S tesseract tesseract-data-eng")
+            file, _ = QFileDialog.getOpenFileName(self, "Screenshot of your Steam or GOG purchases", "",
+                                                  "Pictures (*.png *.jpg *.jpeg *.webp *.bmp)")
+            if not file:
+                return
+            image = QImage(file)
+            if image.isNull():
+                raise RuntimeError("That file could not be read as a picture.")
+            self.status.setText("Reading the picture with local OCR…")
+            lines = screenshot_import.read_text(image)
+            store = screenshot_import.detect_store(lines)
+            if not store:
+                proceed = QMessageBox.question(self, "Malditorium",
+                    "This doesn't look like a Steam Licenses/Library page or a GOG order history page "
+                    "(their usual wording wasn't found). Read it anyway?",
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                if proceed != QMessageBox.Yes:
+                    return
+            saved = screenshot_import.save_picture(image)
+            found = screenshot_import.find_matches(lines, list(self.games.values()), store)
+        except Exception as error:
+            QMessageBox.warning(self, "Malditorium", str(error))
+            return
+        self.fill()
+        if not found:
+            QMessageBox.information(self, "Malditorium", "No dates were found in that picture.")
+            return
+        ScreenshotReview(self, found, self.games, self.state, saved, store).exec()
+        self.fill()
+
+    def attach(self):
+        files, _ = QFileDialog.getOpenFileNames(self, "EULA or agreement")
+        for file in files:
+            core.attach(self.game(), file)
+        core.write_record(self.game(), self.record())
+
+    def open_record(self):
+        path = core.write_record(self.game(), self.record())
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
+
+    def closeEvent(self, event):
+        if self.worker and self.worker.isRunning():
+            QMessageBox.information(self, "Malditorium", "Wait for the copy to finish.")
+            event.ignore()
+            return
+        # Keep the time played so far if the app is closed while a game runs.
+        for appid in self.running:
+            self.count_time(appid, time.monotonic())
+        core.save(self.state)
+
+
+class ProtonManager(QDialog):
+    """Every Proton build found on this computer, which one is this app's own default (like Steam's
+    default compatibility tool), and a way to copy one Steam or GOG Galaxy can't reach into this
+    app's own folder, so a ban or an uninstalled client can't take it away."""
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("Proton versions")
+        self.resize(560, 360)
+        box = QVBoxLayout(self)
+        box.addWidget(QLabel("Default Proton (used by \"Automatic\", like Steam's own default compatibility tool):"))
+        self.default_box = QComboBox()
+        self.default_box.addItem("No app-wide default (newest of your own, if any)", "auto")
+        installed = core.protons()
+        own_folder = core.DATA / "protons"
+        for name, path in installed.items():
+            self.default_box.addItem(name, name)
+        self.default_box.setCurrentIndex(max(0, self.default_box.findData(core.default_runner())))
+        self.default_box.activated.connect(self.set_default)
+        box.addWidget(self.default_box)
+        box.addSpacing(8)
+        box.addWidget(QLabel("Found on this computer:"))
+        self.rows_box = QVBoxLayout()
+        box.addLayout(self.rows_box)
+        box.addStretch()
+        self.fill_rows()
+
+    def fill_rows(self):
+        while self.rows_box.count():
+            item = self.rows_box.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        installed = core.protons()
+        own_folder = core.DATA / "protons"
+        for name, path in installed.items():
+            row = QHBoxLayout()
+            mine = Path(path).parent == own_folder
+            row.addWidget(QLabel(name + ("  (already yours)" if mine else f"  ({Path(path).parent})")), 1)
+            if not mine:
+                button = QPushButton("Make my own copy")
+                button.clicked.connect(lambda _=False, n=name: self.adopt(n))
+                row.addWidget(button)
+            holder = QWidget()
+            holder.setLayout(row)
+            self.rows_box.addWidget(holder)
+        if not installed:
+            self.rows_box.addWidget(QLabel("None found. Use Get Proton (GE)… to download one."))
+
+    def set_default(self):
+        core.set_default_runner(self.default_box.currentData())
+
+    def adopt(self, name):
+        try:
+            core.adopt_proton(name)
+        except Exception as error:
+            QMessageBox.warning(self, "Malditorium", str(error))
+            return
+        QMessageBox.information(self, "Malditorium", f"{name} is now in this app's own folder.")
+        self.fill_rows()
+
+
+class ScreenshotReview(QDialog):
+    """Shows what the screenshot was read as, for the user to confirm, change or drop before anything is saved."""
+    def __init__(self, parent, found, games, state, saved_picture=None, store=None):
+        super().__init__(parent)
+        self.found, self.games, self.state, self.saved_picture, self.store = found, games, state, saved_picture, store
+        self.setWindowTitle("Confirm what the screenshot found")
+        self.resize(640, 420)
+        box = QVBoxLayout(self)
+        box.addWidget(QLabel("Nothing is saved until you press Save. Pick the right game for each date, or Ignore."))
+        self.rows = []
+        for entry in found:
+            line = QHBoxLayout()
+            line.addWidget(QLabel(entry["date"] + ("  [DLC]" if entry["dlc"] else "")))
+            combo = QComboBox()
+            combo.addItem("Ignore this line", None)
+            for appid, game in games.items():
+                combo.addItem(game["name"], appid)
+            if entry["dlc"]:
+                combo.addItem(f"DLC for: {entry['text'] or 'unknown game'} (kept as a note, not a purchase)", "dlc")
+            if entry["appid"] and entry["appid"] in games:
+                combo.setCurrentIndex(combo.findData(entry["appid"]))
+            combo.setToolTip(f"Read from: {entry['line']!r}")
+            line.addWidget(combo, 1)
+            box.addLayout(line)
+            self.rows.append((entry, combo))
+        box.addStretch()
+        save = QPushButton("Save the ones I kept")
+        save.clicked.connect(self.save)
+        box.addWidget(save)
+
+    def save(self):
+        ledger = core.load_ledger()
+        kept = 0
+        for entry, combo in self.rows:
+            appid = combo.currentData()
+            if not appid or appid == "dlc":
+                continue
+            game = self.games[appid]
+            label = f"Screenshot ({game['store']} order/licenses page, reviewed by you)"
+            # The shared ledger is matched by name during a plain Steam receipt scan, and that scan
+            # deliberately skips GOG games (so a same-named Steam receipt can't misdate a GOG copy).
+            # Keep that rule: only a Steam game's date goes into the shared ledger.
+            if game["store"] == "Steam":
+                old = ledger.get(core.words(game["name"]))
+                if old and old[1] > entry["date"]:
+                    continue
+                ledger[core.words(game["name"])] = [game["name"], entry["date"], "licenses"]
+            record = self.state.setdefault(appid, {})
+            record.update(bought=entry["date"], bought_source=label)
+            core.write_record(game, record)
+            kept += 1
+        core.save_ledger(ledger)
+        core.save(self.state)
+        QMessageBox.information(self, "Malditorium", f"Saved {kept} purchase date(s).")
+        self.accept()
+
+
+def play_shortcut(appid):
+    game = next((g for g in core.scan() if g["appid"] == appid), None)
+    record = core.load().get(appid, {})
+    # A backup still plays after the game is uninstalled from Steam.
+    if not game and record.get("play_from"):
+        game = {"appid": appid, "dir": record["play_from"], "prefix": ""}
+    try:
+        if not game or not record.get("exe"):
+            raise RuntimeError("Open malditorium and test this game first.")
+        core.launch(game, record)
+    except Exception as error:
+        QMessageBox.warning(None, "Malditorium", str(error))
+        return 1
+    return 0
+
+
+def main():
+    env = core.clean_env()
+    for name in ("LD_LIBRARY_PATH", "QT_PLUGIN_PATH"):
+        if name not in env:
+            os.environ.pop(name, None)
+    app = QApplication(sys.argv)
+    if len(sys.argv) == 3 and sys.argv[1] == "--play":
+        return play_shortcut(sys.argv[2])
+    theme.apply(app)
+    window = Window()
+    window.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

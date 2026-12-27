@@ -64,6 +64,10 @@ Managing installed Proton versions, including setting an app-wide default and ad
 
 ![Proton versions](docs/screenshots/proton-versions.png)
 
+## Building from source
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to run it from source, run the tests, and build the AppImage yourself — useful if you'd rather review the code than trust the prebuilt binary.
+
 ## Risks
 
 Read [RISKS.md](RISKS.md) before you rely on this: what the current design does and doesn't protect against, and why it's lower-risk than the Steam sign-in an earlier version used.
