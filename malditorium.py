@@ -3,8 +3,8 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QSize, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QIcon, QPixmap, QColor
 from PySide6.QtWidgets import (QApplication, QComboBox, QDateEdit, QDialog, QFileDialog, QHBoxLayout, QInputDialog,
-    QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QStackedWidget, QTabBar, QVBoxLayout,
-    QWidget)
+    QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QStackedWidget, QTabBar,
+    QVBoxLayout, QWidget)
 import core
 import gamepad
 import getproton
@@ -129,6 +129,9 @@ class Window(QWidget):
         self.tabs.switch.clicked.connect(lambda *_: self.open_account(profile_window.switch))
         for widget in (self.every.list, self.shelf, self.library, self.gog_library, self.bought_list):
             widget.currentItemChanged.connect(lambda *_: self.show_game())
+        for widget in (self.every.list, self.shelf, self.library, self.gog_library):
+            widget.setContextMenuPolicy(Qt.CustomContextMenu)
+            widget.customContextMenuRequested.connect(lambda pos, w=widget: self.game_context_menu(w, pos))
         self.tabs.currentChanged.connect(lambda *_: self.show_game())
 
         self.clock = QTimer(self)
@@ -320,6 +323,8 @@ class Window(QWidget):
                 self.bought_list.setCurrentItem(item)
         for appid, game in self.games.items():
             record = self.state.get(appid, {})
+            if record.get("hidden"):
+                continue  # kept fully in the ownership record (and All purchases); just off these lists
             mark = "" if not record.get("tested") else ("  ✓" if record.get("works") else "  ✗ needs Steam")
             if game["store"] == "GOG":
                 mark = mark.replace("needs Steam", "did not run")
@@ -564,6 +569,50 @@ class Window(QWidget):
         record.update(works=works, tested=time.strftime("%Y-%m-%d"))
         core.save(self.state)
         core.write_record(self.game(), record)
+        self.fill()
+
+    def game_context_menu(self, widget, pos):
+        item = widget.itemAt(pos)
+        if not item:
+            return
+        appid = item.data(Qt.UserRole)
+        if appid not in self.games:
+            return
+        hidden = self.state.get(appid, {}).get("hidden")
+        menu = QMenu(self)
+        verify_action = menu.addAction("Verified - runs without Steam")
+        hide_action = menu.addAction("Add back to the list" if hidden else "Remove from the list")
+        chosen = menu.exec(widget.mapToGlobal(pos))
+        if chosen is verify_action:
+            try:
+                self.verify_without_steam(appid)
+            except Exception as error:
+                QMessageBox.warning(self, "Malditorium", str(error))
+        elif chosen is hide_action:
+            self.toggle_hidden(appid)
+
+    def verify_without_steam(self, appid):
+        """The same result as pressing Play, then "It ran without Steam" - from the list directly, for
+        going through many games without opening each one's own panel first."""
+        game = self.games[appid]
+        record = self.state.setdefault(appid, {})
+        if not record.get("exe"):
+            default_exe = next(iter(core.executables(game, record.get("play_from"))), None)
+            if not default_exe:
+                raise RuntimeError("No program to launch was found for this game.")
+            record["exe"] = default_exe
+        record.update(works=True, tested=time.strftime("%Y-%m-%d"))
+        core.save(self.state)
+        core.write_record(game, record)
+        self.fill()
+
+    def toggle_hidden(self, appid):
+        """Off the curated lists (All games, library tabs, My shelf), because it's just difficult to
+        run without Steam. Never touches ownership: still fully in All purchases, still keeps its
+        attached EULA/receipt and purchase date, and still launches fine if you go looking for it."""
+        record = self.state.setdefault(appid, {})
+        record["hidden"] = not record.get("hidden")
+        core.save(self.state)
         self.fill()
 
     def shortcut(self):

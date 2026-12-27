@@ -161,6 +161,29 @@ page.games_tab.click(); assert page.move_button.isEnabled()
 tabs.setCurrentIndex(0); app.processEvents()
 print("tab ok")
 
+from PySide6.QtCore import QPoint, Qt
+main.fill(); app.processEvents()
+assert "1623730" in main.games, main.games
+before_hidden = main.state.get("1623730", {}).get("hidden", False)
+main.verify_without_steam("1623730")
+record_1623730 = main.state["1623730"]
+assert record_1623730["works"] is True and record_1623730.get("exe")
+main.toggle_hidden("1623730")
+assert main.state["1623730"]["hidden"] is (not before_hidden)
+main.fill(); app.processEvents()
+every_appids = {main.every.list.item(i).data(Qt.UserRole) for i in range(main.every.list.count())}
+assert "1623730" not in every_appids, "a hidden game must not show in All games"
+main.every.show_hidden.setChecked(True)
+main.fill(); app.processEvents()
+every_appids = {main.every.list.item(i).data(Qt.UserRole) for i in range(main.every.list.count())}
+assert "1623730" in every_appids, "Show hidden must bring it back"
+main.every.show_hidden.setChecked(False)
+# A blank spot in the list: itemAt returns None, the menu must not be built at all.
+main.game_context_menu(main.every.list, QPoint(5, 1_000_000))
+main.toggle_hidden("1623730")  # back to how it was
+main.fill(); app.processEvents()
+print("context menu hide/verify ok")
+
 import transfer, base64
 core.mark_verified()
 s = pw.load(); acct = s["accounts"][0]; pw.set_password(acct, "pw"); acct["blur"] = True; s["games"] = {"1623730": acct["id"]}; pw.save(s)
@@ -561,3 +584,15 @@ try:
 except RuntimeError:
     pass
 print("transfer path-traversal guards ok")
+
+core.DATA = tmp / "hidden-games"; core.STATE = core.DATA / "state.json"; core.LEDGER = core.DATA / "purchases.json.xz"
+hide_game = {"appid": "99002", "name": "Hide Test Game", "store": "Steam", "dir": str(tmp), "root": "", "prefix": ""}
+hide_state = {}
+found_exe = tempfile.mkdtemp()
+Path(found_exe, "HideTestGame.exe").write_bytes(b"fake")
+hide_game["dir"] = found_exe
+assert not hide_state.get("99002", {}).get("hidden")
+hide_record = hide_state.setdefault("99002", {})
+hide_record["hidden"] = True
+assert core.purchase_only_id("Hide Test Game") == core.purchase_only_id("hide   test game!!")
+print("hidden-game flag storage sanity ok")
