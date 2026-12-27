@@ -412,3 +412,53 @@ launch_doc = core.write_record(record_game, launch_record).read_text()
 assert "## Launch history" in launch_doc and "exited after 7s (estimated need: high)" in launch_doc
 assert "exited after 612s (estimated need: low)" in launch_doc
 print("launch history document ok")
+
+import gamepad
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QWidget
+
+assert gamepad.key_for_button("BTN_SOUTH") == Qt.Key_Return
+assert gamepad.key_for_button("BTN_EAST") == Qt.Key_Escape
+assert gamepad.key_for_button("BTN_TL") == Qt.Key_Backtab and gamepad.key_for_button("BTN_TR") == Qt.Key_Tab
+assert gamepad.key_for_button("BTN_SELECT") is None  # a button this app has no use for
+assert gamepad.key_for_hat(0, -1) == Qt.Key_Up and gamepad.key_for_hat(1, 0) == Qt.Key_Right
+assert gamepad.key_for_hat(0, 0) is None  # d-pad at rest
+assert gamepad.axis_direction(0) is None and gamepad.axis_direction(20000) == 1 and gamepad.axis_direction(-20000) == -1
+assert gamepad.axis_direction(5000) is None  # inside the dead zone
+assert gamepad.key_for_axis("ABS_X", -1) == Qt.Key_Left and gamepad.key_for_axis("ABS_Y", 1) == Qt.Key_Down
+print("gamepad key mapping ok")
+
+received = []
+probe = QWidget()
+probe.setFocusPolicy(Qt.StrongFocus)
+probe.show()
+probe.setFocus()
+app.processEvents()
+probe.keyPressEvent = lambda e: received.append(e.key())
+gamepad.send_key(probe, Qt.Key_Up, True)
+app.processEvents()
+assert received == [Qt.Key_Up], received
+print("gamepad send_key delivers a real QKeyEvent ok")
+
+# capability-based gamepad detection, without needing a real device
+class FakeDevice:
+    def __init__(self, path, has_buttons):
+        self.path, self._has = path, has_buttons
+    def capabilities(self):
+        import evdev as ev
+        return {ev.ecodes.EV_KEY: [ev.ecodes.BTN_SOUTH] if self._has else [ev.ecodes.KEY_A]}
+    def close(self):
+        pass
+try:
+    import evdev as _evdev
+    real_list, real_device = _evdev.list_devices, _evdev.InputDevice
+    _evdev.list_devices = lambda: ["/dev/input/event0", "/dev/input/event1"]
+    devices = {"/dev/input/event0": FakeDevice("/dev/input/event0", False),
+               "/dev/input/event1": FakeDevice("/dev/input/event1", True)}
+    _evdev.InputDevice = lambda path: devices[path]
+    found = gamepad.find_gamepad()
+    assert found is devices["/dev/input/event1"]
+    _evdev.list_devices, _evdev.InputDevice = real_list, real_device
+    print("gamepad device detection ok")
+except ImportError:
+    print("gamepad device detection skipped (evdev not installed; controller support degrades to off)")

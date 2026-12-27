@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDateEdit, QDialog, QFil
     QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QStackedWidget, QTabBar, QVBoxLayout,
     QWidget)
 import core
+import gamepad
 import getproton
 import screenshot_import
 import launcher
@@ -256,6 +257,9 @@ class Window(QWidget):
         core.save(self.state)
         self.fill()
         self.style_account()
+
+        self.gamepad = gamepad.GamepadThread(self)
+        self.gamepad.found.connect(lambda name: self.status.setText(f"Controller connected: {name}"))
 
     def add_button(self, box, text, action):
         button = QPushButton(text)
@@ -734,6 +738,11 @@ class Window(QWidget):
             QMessageBox.information(self, "Malditorium", "Wait for the copy to finish.")
             event.ignore()
             return
+        # It may be blocked reading the controller; give it a moment, then end it outright.
+        self.gamepad.stop()
+        if self.gamepad.isRunning() and not self.gamepad.wait(2500):
+            self.gamepad.terminate()
+            self.gamepad.wait()
         # Keep the time played so far if the app is closed while a game runs.
         for appid in self.running:
             self.count_time(appid, time.monotonic())
@@ -884,6 +893,7 @@ def main():
     theme.apply(app)
     window = Window()
     window.show()
+    window.gamepad.start()
     return app.exec()
 
 
