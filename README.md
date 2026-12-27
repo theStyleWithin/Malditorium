@@ -20,11 +20,15 @@ It looks at the actual game files already installed on your computer. If a real 
 
 ## What else can it do?
 
-- Keeps a backup copy of your games, just in case.
+- Keeps a backup copy of your games, just in case, and can make a desktop shortcut for one.
 - Keeps a simple record of when you bought each game (you can type the date in, or let it read it from a screenshot of your Steam/GOG purchase page, with local OCR — nothing is sent anywhere).
+- Lets you attach a game's own EULA or terms document, compressed, to its record — either one already bundled with the game's own install (batch, for every game in one go), or one you find yourself (a button opens a plain web search in your own browser; the app never fetches anything itself).
+- Shows a live "Running" status while a game is open, and keeps a short local history of how each launch went, to help judge whether a game actually needs Steam over time.
+- Lets you record that you own a game — attach its EULA, note the purchase date, mark it a favourite — even for one you haven't installed, or don't have installed anymore. Only playing, backing it up, or making a shortcut needs the files actually on disk.
 - Lets you run Windows games on Linux. Everything needed for that (Proton downloading, umu-launcher) is built in, and it can also find and adopt Proton versions you already have installed from Steam, Heroic, or Lutris.
 - Lets you set one Proton version as your app-wide default, like Steam's own default compatibility tool, or pick a different one per game.
 - Supports more than one person using the same computer, each with their own local profile — no account or internet connection required.
+- Full controller support — a connected gamepad navigates the app the same way a keyboard does.
 
 ## Who is this for?
 
@@ -63,6 +67,14 @@ Confirming what a screenshot of a Steam or GOG purchase page was read as, before
 Managing installed Proton versions, including setting an app-wide default and adopting one into Malditorium's own folder:
 
 ![Proton versions](docs/screenshots/proton-versions.png)
+
+Launch test, Game insurance and Fun, with a live "Running" status and launch history logged per game:
+
+![Launch sections](docs/screenshots/launch-sections.png)
+
+A game you own but haven't installed, selected from All purchases: you can still favourite it, attach its EULA, or note the purchase date — you just can't play or back it up until it's actually on disk:
+
+![Uninstalled purchase](docs/screenshots/uninstalled-purchase.png)
 
 ## Why this exists
 
