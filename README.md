@@ -64,6 +64,10 @@ Managing installed Proton versions, including setting an app-wide default and ad
 
 ![Proton versions](docs/screenshots/proton-versions.png)
 
+## Risks
+
+Read [RISKS.md](RISKS.md) before you rely on this: what the current design does and doesn't protect against, and why it's lower-risk than the Steam sign-in an earlier version used.
+
 ## License
 
 [REE Open Source License, Version 2.0](LICENSE).
