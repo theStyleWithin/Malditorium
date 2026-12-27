@@ -80,7 +80,7 @@ Batch automation is fine for EULAs/license files (they're the same document for 
 
 ## Reporting a game's Steam-free compatibility
 
-No code needed - this is a markdown table, not a feature. Fully quit Steam, test a game through Malditorium, and open a pull request adding one line to [`docs/games-that-work.md`](docs/games-that-work.md) or [`docs/games-that-need-steam.md`](docs/games-that-need-steam.md), whichever fits. Each file says exactly what to include. This is the one place in this project where "I don't own the game but tested someone's report" doesn't apply - only add a line for a game you actually launched and played yourself.
+No code needed - this is a markdown table, not a feature. Fully quit Steam, test a game through Malditorium, and open an issue saying what you found; the maintainer updates [`docs/games-that-work.md`](docs/games-that-work.md) or [`docs/games-that-need-steam.md`](docs/games-that-need-steam.md) from reports like that. Each file says exactly what to include in your report. This is the one place in this project where "I don't own the game but tested someone's report" doesn't apply - only report a game you actually launched and played yourself.
 
 ## Reporting issues
 

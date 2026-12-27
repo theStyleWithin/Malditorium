@@ -10,7 +10,7 @@ A community-kept log of games people have actually launched and played through M
 
 ## Contributing a finding
 
-Open a pull request adding one line to the table below (or ask in an issue if you'd rather someone else add it). Include:
+Open a GitHub issue with your result. Include:
 
 - **Game** — exact title, matching the store listing.
 - **Store** — Steam or GOG.

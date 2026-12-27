@@ -101,9 +101,9 @@ Read [RISKS.md](RISKS.md) before you rely on this: what the current design does 
 
 ## Does my game actually work without Steam?
 
-A community-kept log, built by people actually testing with Steam fully closed: [games confirmed to work](docs/games-that-work.md) and [games that turned out to need Steam anyway](docs/games-that-need-steam.md). Useful even for a game you don't own yet, or can't test yourself - and a two-line pull request if you've tested one that isn't listed.
+A community-kept log, built by people actually testing with Steam fully closed: [games confirmed to work](docs/games-that-work.md) and [games that turned out to need Steam anyway](docs/games-that-need-steam.md). Useful even for a game you don't own yet, or can't test yourself.
 
-If you'd rather not open a pull request yourself, an [issue](https://github.com/theStyleWithin/Malditorium/issues) works just as well - just say what you tested, with Steam, and what happened. There are plenty of games out there the maintainer doesn't own and never will, simply because they're not to their taste, so this list only gets more accurate with other people's findings. If you want to know whether a game you own actually holds up without Steam, testing it yourself and reporting back is how that gets answered.
+Tested one that isn't listed? Open an [issue](https://github.com/theStyleWithin/Malditorium/issues) and say what you tested, with Steam fully closed, and what happened - the list gets updated from reports like that. There are plenty of games out there the maintainer doesn't own and never will, simply because they're not to their taste, so this list only gets more accurate with other people's findings. If you want to know whether a game you own actually holds up without Steam, testing it yourself and reporting back is how that gets answered.
 
 ## Roadmap
 

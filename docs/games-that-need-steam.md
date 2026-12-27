@@ -6,7 +6,7 @@ This is not a bug in Malditorium, and it isn't something Malditorium tries to fi
 
 ## Contributing a finding
 
-Same process as the working list: fully quit Steam, launch through Malditorium, and see what actually happens. Add a line with:
+Same process as the working list: fully quit Steam, launch through Malditorium, see what actually happens, and open a GitHub issue with:
 
 - **Game** — exact title.
 - **Store** — Steam or GOG.
