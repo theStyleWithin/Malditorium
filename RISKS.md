@@ -45,6 +45,17 @@ Where mods differ from DLC is what's reasonable once you've decided one is a pro
 
 Backing up a game now also copies its Steam Workshop mods alongside it, so they aren't lost just because the base game was backed up - though whether a game actually loads them again without Steam running still depends on the game itself, for the same `BIsDlcInstalled`-style reasons above.
 
+## Save folder redirection: whose files move, and what it doesn't claim
+
+Save data has nowhere standard to live - a Proton prefix, a native Linux config folder, somewhere else entirely, and it varies by engine and store with no single rule this app can rely on. So this one is never auto-detected: you point Malditorium at a game's actual save folder yourself, it backs up what's there, and replaces the folder with a symlink into its own keeping. From then on, the game reads and writes saves straight into Malditorium's own data directory, not wherever it used to.
+
+A few things worth being exact about:
+
+- This is not a claim that Steam "won't notice" something, or that it changes any risk around bans. There's no evidence Steam's client watches the filesystem or a game's process at all while it's closed, so there was never anything here to hide from in the first place. The actual point is narrower and more useful: save continuity that doesn't depend on Steam's structure, Steam Cloud, or a Proton prefix surviving intact.
+- It never touches Steam's own Cloud "remote" folder (`userdata/<id>/<appid>/remote/`). Only the folder you pointed it at gets redirected. If a game uses Steam Cloud and that folder *is* the one Cloud watches, reopening Steam later may try to reconcile cloud and local saves as it normally would on any local change - an ordinary sync prompt, not something this feature causes on purpose or can fully avoid.
+- It's reversible: restoring puts real files back at the exact original path, no symlink left behind, same as if the feature had never touched it.
+- Entirely local. No save data goes anywhere over a network - nothing here is, or is a step toward, a Malditorium cloud-save feature.
+
 ## Batch automation: EULAs yes, receipts no
 
 Malditorium can attach a EULA or license file to every game in one go, because a EULA isn't personal. It's the same document for every owner of that game, often just sitting in the install folder already. Automating that is no different from automating a file copy.

@@ -38,6 +38,7 @@ It looks at the actual game files already installed on your computer. If a real 
 - Keep hand-tested mod notes per game, same idea as DLC — "Mod notes…" is a place to record whether a mod actually works with Steam closed, since some mods (Workshop subscription checks, stats, anti-cheat-adjacent verification) also ask the Steam client directly, which this app can't and won't answer on their behalf.
 - Set a noted mod aside (and restore it later) the same safe, reversible way as DLC — offered for a Steam Workshop item (always its own separate folder) or a manually installed mod kept in its own subfolder; refuses outright when a mod's files are loose and mixed directly into the game's own files, rather than guess.
 - Back up a game now also backs up its Steam Workshop mods alongside it, not just the base game.
+- Redirect a game's save folder (wherever you point it) straight into Malditorium's own keeping — its current contents are backed up first, then the folder becomes a link the game reads and writes through directly. No sync code, no network, and reversible any time from "Save folder…".
 
 ## Who is this for?
 

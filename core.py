@@ -754,6 +754,56 @@ def restore_mod(entry):
     entry.pop("quarantined_from", None)
 
 
+def set_save_folder(game, record, folder):
+    """Makes a save folder you point at (there's no reliable way to find one automatically - it
+    varies by engine, Proton prefix layout and store) redirect straight into Malditorium's own
+    keeping: its current contents are copied in first, as an automatic backup, then the folder
+    itself is replaced with a symlink to that copy. From then on, the game reads and writes its
+    saves there directly - no sync code, no background process, just the filesystem doing the
+    work, independent of Steam Cloud, a Proton prefix being rebuilt, or Steam being present at all.
+    Reversible any time with restore_save_folder. Refuses outright rather than guess wrong: if the
+    folder doesn't exist, is already a symlink (already redirected, possibly elsewhere), is the
+    game's own install folder (never touched, by design), or there isn't enough free space to copy
+    it safely first."""
+    folder = Path(folder)
+    if not folder.is_dir():
+        raise RuntimeError("That folder doesn't exist.")
+    if folder.is_symlink():
+        raise RuntimeError("That folder is already a symlink - restore it first if it's already redirected.")
+    game_dir = Path(game["dir"]).resolve()
+    resolved = folder.resolve()
+    if resolved == game_dir or game_dir in resolved.parents or resolved in game_dir.parents:
+        raise RuntimeError("That's the game's own install folder - pick its actual save folder instead.")
+    dest = DATA / "saves" / game["appid"]
+    if dest.exists():
+        raise RuntimeError("A save is already redirected for this game - restore it first.")
+    if shutil.disk_usage(DATA).free < tree_size(folder):
+        raise RuntimeError("Not enough free space to copy that folder safely first.")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(folder, dest, symlinks=True)
+    shutil.rmtree(folder)
+    folder.symlink_to(dest, target_is_directory=True)
+    record["save_folder"] = str(folder)
+    return dest
+
+
+def restore_save_folder(record):
+    """Puts a redirected save folder back exactly as it was: real files again, no symlink, at the
+    same path the game originally used."""
+    path = record.get("save_folder")
+    if not path or not Path(path).is_symlink():
+        raise RuntimeError("No redirected save folder on record for this game.")
+    folder = Path(path)
+    source = folder.resolve()
+    folder.unlink()
+    if source.is_dir():
+        shutil.copytree(source, folder, symlinks=True)
+        shutil.rmtree(source)
+    else:
+        folder.mkdir(parents=True, exist_ok=True)
+    record.pop("save_folder", None)
+
+
 def log_launch(record, estimate, elapsed):
     """Keeps a short local history of how quickly a game exited after Play, next to the Steam-need
     estimate at the time. For reviewing and improving that estimate later. Nothing here is
@@ -990,6 +1040,9 @@ def write_record(game, record):
 ## Mods, tested one by one
 (same idea as DLC above - some mods also ask Steam directly, which this app can't and won't answer on their behalf)
 {chr(10).join(f"- {e['name']}: {'Works without ' + store if e['works'] else 'Needs ' + store} (tested {e['when']})" + (f" — {e['note']}" if e.get('note') else "") for e in record.get("mods", [])) or '- None noted yet.'}
+
+## Save folder
+{f"Redirected: {record['save_folder']} now reads and writes straight into this app's own keeping" if record.get("save_folder") else "Not redirected - the game saves wherever it normally does."}
 """
     (folder / "RECORD.md").write_text(text)
     return folder / "RECORD.md"

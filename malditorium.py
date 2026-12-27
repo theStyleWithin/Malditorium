@@ -218,6 +218,10 @@ class Window(QWidget):
         extra.addWidget(self.options)
         self.add_button(extra, "DLC notes…", self.open_dlc_notes)
         self.add_button(extra, "Mod notes…", self.open_mod_notes)
+        save_folder = QPushButton("Save folder…")
+        save_folder.clicked.connect(lambda *_: self.guard(lambda: self.save_folder_menu(save_folder)))
+        extra.addWidget(save_folder)
+        self.buttons.append(save_folder)
         box.addWidget(self.launching)
         box.addSpacing(12)
         box.addWidget(QLabel("Ownership record"))
@@ -1005,6 +1009,53 @@ class Window(QWidget):
         core.save(self.state)
         self.show_game()
         self.fill()
+
+    def save_folder_menu(self, button):
+        redirected = bool(self.record().get("save_folder"))
+        menu = QMenu(self)
+        pick_action = menu.addAction("Redirect save folder…")
+        pick_action.setEnabled(not redirected)
+        restore_action = menu.addAction("Restore (undo redirect)")
+        restore_action.setEnabled(redirected)
+        chosen = menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+        if chosen is pick_action:
+            self.choose_save_folder()
+        elif chosen is restore_action:
+            self.do_restore_save_folder()
+
+    def choose_save_folder(self):
+        """Point this at wherever the game currently keeps its save - there's no reliable way to
+        find that automatically, since it varies by engine, Proton prefix layout and store."""
+        folder = QFileDialog.getExistingDirectory(self, "Where does this game currently save?")
+        if not folder:
+            return
+        if QMessageBox.question(self, "Malditorium",
+                f"This copies everything in\n{folder}\ninto Malditorium's own keeping first, as a "
+                "backup, then replaces that folder with a link to the copy. From then on the game "
+                "reads and writes its saves straight into Malditorium, independent of Steam Cloud "
+                "or a rebuilt Proton prefix. Reversible any time from here.\n\nRedirect it?") != QMessageBox.Yes:
+            return
+        try:
+            core.set_save_folder(self.game(), self.record(), folder)
+        except RuntimeError as error:
+            QMessageBox.warning(self, "Malditorium", str(error))
+            return
+        core.save(self.state)
+        core.write_record(self.game(), self.record())
+        QMessageBox.information(self, "Malditorium", "Save folder redirected.")
+
+    def do_restore_save_folder(self):
+        if QMessageBox.question(self, "Malditorium", "Put real files back at the original save "
+                                "location and stop redirecting it?") != QMessageBox.Yes:
+            return
+        try:
+            core.restore_save_folder(self.record())
+        except RuntimeError as error:
+            QMessageBox.warning(self, "Malditorium", str(error))
+            return
+        core.save(self.state)
+        core.write_record(self.game(), self.record())
+        QMessageBox.information(self, "Malditorium", "Save folder restored.")
 
     def closeEvent(self, event):
         if self.worker and self.worker.isRunning():

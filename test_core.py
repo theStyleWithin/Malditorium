@@ -811,3 +811,53 @@ exported_mod = exported_data["records"]["200"]["record"]["mods"][0]
 assert "quarantined_at" not in exported_mod and "quarantined_from" not in exported_mod
 core.restore_mod(export_entry)
 print("quarantined DLC/mod paths are device-local and excluded from exports ok")
+
+# Save folder redirection: back up then symlink straight into Malditorium's own keeping, reversible.
+save_root = Path(tempfile.mkdtemp())
+(save_root / "Game").mkdir(parents=True)
+(save_root / "Game/game.exe").write_bytes(b"fake")
+(save_root / "Saves").mkdir()
+(save_root / "Saves/slot1.sav").write_bytes(b"progress")
+save_game = {"appid": "777", "name": "Save Test Game", "store": "Steam", "dir": str(save_root / "Game")}
+save_record = {}
+
+core.set_save_folder(save_game, save_record, str(save_root / "Saves"))
+assert (save_root / "Saves").is_symlink()
+assert (save_root / "Saves/slot1.sav").read_bytes() == b"progress"  # still readable, through the link
+assert save_record["save_folder"] == str(save_root / "Saves")
+
+# Writing through the redirected path actually lands in Malditorium's own keeping.
+(save_root / "Saves/slot2.sav").write_bytes(b"more progress")
+assert (core.DATA / "saves/777/slot2.sav").read_bytes() == b"more progress"
+
+try:
+    core.set_save_folder(save_game, save_record, str(save_root / "Saves"))
+    assert False, "should refuse to redirect an already-redirected folder"
+except RuntimeError as e:
+    assert "already" in str(e)
+
+try:
+    core.set_save_folder(save_game, {}, str(save_root / "Game"))
+    assert False, "should refuse to redirect the game's own install folder"
+except RuntimeError as e:
+    assert "install folder" in str(e)
+
+core.restore_save_folder(save_record)
+assert not (save_root / "Saves").is_symlink()
+assert (save_root / "Saves/slot1.sav").read_bytes() == b"progress"
+assert (save_root / "Saves/slot2.sav").read_bytes() == b"more progress"
+assert "save_folder" not in save_record
+
+try:
+    core.restore_save_folder(save_record)
+    assert False, "should refuse to restore when nothing is redirected"
+except RuntimeError as e:
+    assert "No redirected" in str(e)
+
+save_text = core.write_record(save_game, save_record).read_text()
+assert "Not redirected" in save_text
+core.set_save_folder(save_game, save_record, str(save_root / "Saves"))
+save_text = core.write_record(save_game, save_record).read_text()
+assert str(save_root / "Saves") in save_text and "own keeping" in save_text
+assert "save_folder" not in transfer.RECORD_FIELDS  # a device-local path, never exported
+print("save folder redirection: backed up then symlinked, reversible, refuses unsafe targets ok")
