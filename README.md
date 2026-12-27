@@ -103,9 +103,11 @@ Read [RISKS.md](RISKS.md) before you rely on this: what the current design does 
 
 A community-kept log, built by people actually testing with Steam fully closed: [games confirmed to work](docs/games-that-work.md) and [games that turned out to need Steam anyway](docs/games-that-need-steam.md). Useful even for a game you don't own yet, or can't test yourself - and a two-line pull request if you've tested one that isn't listed.
 
+If you'd rather not open a pull request yourself, an [issue](https://github.com/theStyleWithin/Malditorium/issues) works just as well - just say what you tested, with Steam, and what happened. There are plenty of games out there the maintainer doesn't own and never will, simply because they're not to their taste, so this list only gets more accurate with other people's findings. If you want to know whether a game you own actually holds up without Steam, testing it yourself and reporting back is how that gets answered.
+
 ## Roadmap
 
-- **More accurate Steam-need estimates.** The app currently guesses how likely a game is to need Steam (Low/Medium/High/unsure) from its files alone, before anyone has actually tested it - that's a hard thing to get right this early, not a bug. As real results come in from actual testing and the community compatibility log above, individual games' estimates will be corrected to match what's actually been confirmed, instead of being left at the original guess.
+- **More accurate Steam-need estimates.** The app currently guesses how likely a game is to need Steam (Low/Medium/High/unsure) from its files alone, before anyone has actually tested it - that's a hard thing to get right this early, not a bug. As real results come in from actual testing and the community compatibility log above, individual games' estimates will be corrected to match what's actually been confirmed, instead of being left at the original guess. This depends heavily on community reports (see above) for any game the maintainer doesn't personally own.
 
 ## License
 
