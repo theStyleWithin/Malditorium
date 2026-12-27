@@ -33,6 +33,7 @@ It looks at the actual game files already installed on your computer. If a real 
 - Right-click any game to mark it verified without opening its panel first, or to take it off your day-to-day lists if Steam-free play just didn't work out for it — without ever touching its ownership record.
 - Resize the cover grid (Small to Extra large) to fit however many games you want to see at once.
 - Set a custom cover for any game — point at a PNG you already have (the app just remembers where it lives, it never copies the file), or fetch one from SteamGridDB with your own free API key.
+- Keep hand-tested DLC notes per game — a game can run fine without Steam while one of its DLC packs still needs it (a lot of games ask the Steam client directly whether you own a DLC, which this app can't and won't answer on Steam's behalf). "DLC notes…" is just a place to write down what you actually found testing each one yourself.
 
 ## Who is this for?
 

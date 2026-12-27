@@ -679,3 +679,26 @@ assert core.steamgriddb_key() == ""
 core.set_steamgriddb_key("test-api-key-123")
 assert core.steamgriddb_key() == "test-api-key-123"
 print("gridart (SteamGridDB) fetch logic + key storage ok")
+
+# DLC notes: hand-tested findings only, never an automatic Steamworks check.
+dlc_record = {}
+core.note_dlc(dlc_record, "Sakurajima DLC", True, "Island loads fine, no Steam needed")
+core.note_dlc(dlc_record, "Expansion Pass", False)
+assert len(dlc_record["dlc"]) == 2
+assert dlc_record["dlc"][0] == {"name": "Sakurajima DLC", "works": True,
+                                "note": "Island loads fine, no Steam needed", "when": time.strftime("%Y-%m-%d")}
+# Re-noting the same DLC (any case) updates in place, doesn't duplicate.
+core.note_dlc(dlc_record, "sakurajima dlc", False, "Actually broke on retest")
+assert len(dlc_record["dlc"]) == 2
+assert dlc_record["dlc"][0]["works"] is False and dlc_record["dlc"][0]["note"] == "Actually broke on retest"
+core.remove_dlc_note(dlc_record, "Expansion Pass")
+assert len(dlc_record["dlc"]) == 1
+try:
+    core.note_dlc(dlc_record, "   ", True); raise AssertionError("accepted a blank DLC name")
+except RuntimeError:
+    pass
+dlc_game = {"appid": "99004", "name": "DLC Test Game", "root": "", "dir": str(tempfile.mkdtemp()), "store": "Steam"}
+dlc_text = core.write_record(dlc_game, dlc_record).read_text()
+assert "Sakurajima DLC" in dlc_text and "Needs Steam" in dlc_text and "Actually broke on retest" in dlc_text
+assert "dlc" in transfer.RECORD_FIELDS
+print("DLC notes: hand-tested per-DLC findings, recorded and written out ok")

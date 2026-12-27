@@ -556,6 +556,31 @@ def wrapped(exe):
     return any(table[i:i + 8].rstrip(b"\0") == b".bind" for i in range(0, len(table), 40))
 
 
+def note_dlc(record, name, works, note=""):
+    """Records what you found testing one piece of DLC by hand: whether it actually works with
+    Steam closed, or needs it. This is never checked automatically - a game's own Steamworks DLC
+    check (if it has one) asks the Steam client, not this app, and doesn't care what files are on
+    disk, so the only honest way to know is to try it yourself. Re-noting the same name (matched
+    case-insensitively, since you're typing it from memory each time) updates that entry instead
+    of adding a duplicate."""
+    name = name.strip()
+    if not name:
+        raise RuntimeError("Name the DLC first.")
+    entries = record.setdefault("dlc", [])
+    for existing in entries:
+        if existing["name"].lower() == name.lower():
+            existing.update(works=bool(works), note=note.strip(), when=time.strftime("%Y-%m-%d"))
+            return existing
+    entry = {"name": name, "works": bool(works), "note": note.strip(), "when": time.strftime("%Y-%m-%d")}
+    entries.append(entry)
+    return entry
+
+
+def remove_dlc_note(record, name):
+    entries = record.get("dlc", [])
+    record["dlc"] = [e for e in entries if e["name"].lower() != name.strip().lower()]
+
+
 def log_launch(record, estimate, elapsed):
     """Keeps a short local history of how quickly a game exited after Play, next to the Steam-need
     estimate at the time. For reviewing and improving that estimate later. Nothing here is
@@ -784,6 +809,10 @@ def write_record(game, record):
 ## Launch history
 (local only; for reviewing and improving the Steam-need estimate, never uploaded anywhere)
 {chr(10).join(f"- {e['when']} — exited after {e['elapsed']}s (estimated need: {e['estimate']})" for e in record.get("launches", [])) or '- None yet.'}
+
+## DLC, tested one by one
+(found by hand, playing each one with Steam closed - never an automatic Steamworks ownership check, which this app never makes)
+{chr(10).join(f"- {e['name']}: {'Works without ' + store if e['works'] else 'Needs ' + store} (tested {e['when']})" + (f" — {e['note']}" if e.get('note') else "") for e in record.get("dlc", [])) or '- None noted yet.'}
 """
     (folder / "RECORD.md").write_text(text)
     return folder / "RECORD.md"

@@ -216,6 +216,7 @@ class Window(QWidget):
         extra.addWidget(self.runner)
         self.add_button(extra, "Get Proton (GE)…", self.get_proton)
         extra.addWidget(self.options)
+        self.add_button(extra, "DLC notes…", self.open_dlc_notes)
         box.addWidget(self.launching)
         box.addSpacing(12)
         box.addWidget(QLabel("Ownership record"))
@@ -537,6 +538,11 @@ class Window(QWidget):
     def manage_protons(self):
         ProtonManager(self).exec()
         self.fill()
+
+    def open_dlc_notes(self):
+        DlcNotes(self, self.game(), self.record(), self.state).exec()
+        core.write_record(self.game(), self.record())
+        self.show_game()
 
     def batch_attach_eulas(self):
         attached, skipped = core.batch_attach_eulas(self.games.values(), self.state)
@@ -1035,6 +1041,76 @@ class ProtonManager(QDialog):
             QMessageBox.warning(self, "Malditorium", str(error))
             return
         QMessageBox.information(self, "Malditorium", f"{name} is now in this app's own folder.")
+        self.fill_rows()
+
+
+class DlcNotes(QDialog):
+    """What you've found testing this game's own DLC by hand, one piece at a time, with Steam
+    closed. Never an automatic check - a game's own Steamworks DLC check, if it has one, asks the
+    Steam client for an answer, not this app, so the only honest way to know is to actually try it
+    and write down what happened."""
+    def __init__(self, parent, game, record, state):
+        super().__init__(parent)
+        self.game, self.record, self.state = game, record, state
+        self.setWindowTitle(f"DLC notes — {game['name']}")
+        self.resize(480, 420)
+        box = QVBoxLayout(self)
+        box.addWidget(QLabel("Found by playing each one yourself, Steam fully closed - not an automatic check."))
+        self.rows_box = QVBoxLayout()
+        box.addLayout(self.rows_box)
+        box.addStretch()
+        box.addWidget(QLabel("Add or update a finding:"))
+        self.name_field = QLineEdit()
+        self.name_field.setPlaceholderText("DLC name, e.g. Sakurajima")
+        box.addWidget(self.name_field)
+        self.works_field = QComboBox()
+        self.works_field.addItems(["Works without Steam", "Needs Steam"])
+        box.addWidget(self.works_field)
+        self.note_field = QLineEdit()
+        self.note_field.setPlaceholderText("Notes, optional, e.g. what you saw happen")
+        box.addWidget(self.note_field)
+        save = QPushButton("Save finding")
+        save.clicked.connect(self.save_note)
+        box.addWidget(save)
+        self.fill_rows()
+
+    def fill_rows(self):
+        while self.rows_box.count():
+            item = self.rows_box.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        entries = self.record.get("dlc", [])
+        for entry in entries:
+            row = QHBoxLayout()
+            mark = "✅" if entry["works"] else "👎"
+            text = f"{mark} {entry['name']} — tested {entry['when']}" + (f"\n{entry['note']}" if entry["note"] else "")
+            label = QLabel(text)
+            label.setWordWrap(True)
+            row.addWidget(label, 1)
+            remove = QPushButton("Remove")
+            remove.clicked.connect(lambda _=False, n=entry["name"]: self.remove_note(n))
+            row.addWidget(remove)
+            holder = QWidget()
+            holder.setLayout(row)
+            self.rows_box.addWidget(holder)
+        if not entries:
+            self.rows_box.addWidget(QLabel("None noted yet."))
+
+    def save_note(self):
+        try:
+            core.note_dlc(self.record, self.name_field.text(), self.works_field.currentIndex() == 0,
+                          self.note_field.text())
+        except RuntimeError as error:
+            QMessageBox.warning(self, "Malditorium", str(error))
+            return
+        core.save(self.state)
+        self.name_field.clear()
+        self.note_field.clear()
+        self.fill_rows()
+
+    def remove_note(self, name):
+        core.remove_dlc_note(self.record, name)
+        core.save(self.state)
         self.fill_rows()
 
 

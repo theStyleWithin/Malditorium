@@ -24,6 +24,12 @@ The actual rule is narrower and more important: **checking what you own, and lau
 
 Two features go a step further than "opens your browser" and have the app make a request itself: downloading a GE-Proton build from GitHub's releases (checksum-verified before use), and fetching cover art from SteamGridDB (needs your own free SteamGridDB API key, kept locally with your other settings). Neither is Steam or GOG, neither is tied to any account of yours on either, and neither one is ever required to check ownership or launch a game - a cover image is purely cosmetic, same as choosing your own PNG file for one instead.
 
+## DLC can be its own problem, separate from the game itself
+
+A game can run perfectly fine without Steam while one of its DLC packs still doesn't, because a lot of games check DLC ownership by asking the Steam client directly (`BIsDlcInstalled`), not by looking at files on disk. That check needs a running Steam client to answer it at all - it has nothing to do with whether this app has verified you own it, and nothing to do with whether the DLC's files are actually installed.
+
+Malditorium does not try to fix this, and won't: the only way to make that check return "yes" without a real Steam client would be answering on Steam's behalf - emulating part of the Steamworks API - which is exactly the kind of DRM-circumvention tool this project stays away from (see above). Instead, "DLC notes" on a game's record is just a place to write down what you find testing each piece of DLC by hand, Steam closed - works or doesn't, same honesty-over-automation approach as everything else here. It's a notebook, not a workaround.
+
 ## Batch automation: EULAs yes, receipts no
 
 Malditorium can attach a EULA or license file to every game in one go, because a EULA isn't personal. It's the same document for every owner of that game, often just sitting in the install folder already. Automating that is no different from automating a file copy.

@@ -17,7 +17,7 @@ DATE = re.compile(r"\d{4}-\d{2}-\d{2}( \d{2}:\d{2} [+-]\d{4})?")
 APPID = re.compile(r"\d+|gog-[0-9a-f]+|purchase-[0-9a-f]+")
 DOC_NAME = re.compile(r"[^/\\]{1,200}\.xz")
 RECORD_FIELDS = {"tested", "works", "runner", "exe", "args", "bought", "bought_source",
-                 "seconds", "last_played", "favourite", "launches"}
+                 "seconds", "last_played", "favourite", "launches", "dlc"}
 MAGIC = b"MALDENC1"
 SALT_LEN = 16
 NONCE_LEN = 12
